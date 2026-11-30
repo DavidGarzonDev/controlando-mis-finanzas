@@ -6,10 +6,10 @@ import { Banknote, X } from 'lucide-react';
 import {
   aportarMeta, borrar, marcarCuota, guardarAjuste, guardarCuenta, guardarDeuda, guardarFijo, guardarGasto, guardarIngreso, guardarMeta, guardarTopes,
   movimientosDeCuenta, registrarAbono, registrarCompra, transferir,
-  cobrarPrestamoAccion, convertirGastoAccion, crearPrestamoAccion, dividirGastoAccion, pagarFijoAccion,
+  cobrarPrestamoAccion, convertirGastoAccion, crearPrestamoAccion, crearDeudaPersonaAccion, dividirGastoAccion, pagarDeudaPersonaAccion, pagarFijoAccion,
 } from '@/app/actions';
 import { ACABADOS, BANCOS, FRANQUICIAS, bancoPorId, estiloTarjeta } from '@/lib/bancos';
-import type { Cuenta, Deuda, Fijo, Gasto, Ingreso, Meta, Prestamo, Resumen, TipoCredito, Transferencia } from '@/lib/datos';
+import type { Cuenta, DeudaPersona, Deuda, Fijo, Gasto, Ingreso, Meta, Prestamo, Resumen, TipoCredito, Transferencia } from '@/lib/datos';
 import { colorCat, pesos, todasCategorias } from './util';
 import { IconoCat } from './IconoCat';
 import { RegistroRapido } from './Registro';
@@ -31,7 +31,9 @@ export type Editor =
   | { tipo: 'verTransferencia'; item: Transferencia; de: string; a: string }
   | { tipo: 'prestamo' }
   | { tipo: 'cobro'; item: Prestamo }
-  | { tipo: 'pagoFijo'; item: { id: number; nombre: string; monto: number }; mes: string };
+  | { tipo: 'pagoFijo'; item: { id: number; nombre: string; monto: number }; mes: string }
+  | { tipo: 'meprestaron' }
+  | { tipo: 'pagarDeuda'; item: DeudaPersona };
 
 type Modo = 'gasto' | 'ingreso' | 'ajuste';
 
@@ -52,7 +54,7 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
 
   const tipo = editor.tipo === 'nuevo' ? modo : editor.tipo;
   const item = 'item' in editor ? (editor.item as (Gasto & Ingreso & Deuda & Fijo & Cuenta & Meta) | undefined) : undefined;
-  const esEdicion = ['gasto', 'ingreso', 'deuda', 'fijo', 'cuenta', 'meta', 'verTransferencia', 'cobro'].includes(editor.tipo) && !!item?.id;
+  const esEdicion = ['gasto', 'ingreso', 'deuda', 'fijo', 'cuenta', 'meta', 'verTransferencia', 'cobro', 'pagarDeuda'].includes(editor.tipo) && !!item?.id;
   const [tipoCredito, setTipoCredito] = useState<TipoCredito>(item?.tipo ?? (editor.tipo === 'deuda' ? editor.nuevoTipo : undefined) ?? 'tarjeta');
 
   const titulo = {
@@ -72,10 +74,12 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
     prestamo: 'Prestar plata',
     cobro: editor.tipo === 'cobro' ? `${editor.item.persona} te devuelve` : 'Te devuelven',
     pagoFijo: editor.tipo === 'pagoFijo' ? `Pagar ${editor.item.nombre}` : 'Pagar',
+    meprestaron: 'Me prestaron plata',
+    pagarDeuda: editor.tipo === 'pagarDeuda' ? `Pagarle a ${editor.item.persona}` : 'Pagar',
   }[tipo];
 
   const accion = { gasto: guardarGasto, ingreso: guardarIngreso, deuda: guardarDeuda, fijo: guardarFijo, abono: registrarAbono, ajuste: guardarAjuste, compra: registrarCompra, cuenta: guardarCuenta,
-    topes: guardarTopes, meta: guardarMeta, aporte: aportarMeta, transferir, verTransferencia: async () => {}, prestamo: crearPrestamoAccion, cobro: cobrarPrestamoAccion, pagoFijo: pagarFijoAccion }[tipo];
+    topes: guardarTopes, meta: guardarMeta, aporte: aportarMeta, transferir, verTransferencia: async () => {}, prestamo: crearPrestamoAccion, cobro: cobrarPrestamoAccion, pagoFijo: pagarFijoAccion, meprestaron: crearDeudaPersonaAccion, pagarDeuda: pagarDeudaPersonaAccion }[tipo];
   const mensaje = {
     gasto: esEdicion ? 'Gasto actualizado' : 'Gasto registrado',
     ingreso: esEdicion ? 'Ingreso actualizado' : 'Ingreso registrado',
@@ -93,6 +97,8 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
     prestamo: 'Préstamo anotado: queda en Te deben',
     cobro: 'Pago registrado',
     pagoFijo: editor.tipo === 'pagoFijo' ? `${editor.item.nombre} pagado` : 'Pagado',
+    meprestaron: 'Anotado: queda en Debes',
+    pagarDeuda: 'Pago registrado',
   }[tipo];
 
   /** Al elegir el banco, pone su nombre si el campo está vacío o tenía otro banco. */
@@ -126,7 +132,7 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
     if (!confirmar) return setConfirmar(true);
     setBorrando(true);
     try {
-      await borrar((tipo === 'verTransferencia' ? 'transferencia' : tipo === 'cobro' ? 'prestamo' : tipo) as 'gasto' | 'ingreso' | 'deuda' | 'fijo' | 'cuenta' | 'meta' | 'transferencia' | 'prestamo', item!.id);
+      await borrar((tipo === 'verTransferencia' ? 'transferencia' : tipo === 'cobro' ? 'prestamo' : tipo === 'pagarDeuda' ? 'deudaPersona' : tipo) as 'gasto' | 'ingreso' | 'deuda' | 'fijo' | 'cuenta' | 'meta' | 'transferencia' | 'prestamo' | 'deudaPersona', item!.id);
       avisar('Eliminado');
       ref.current?.close();
     } catch {
@@ -201,6 +207,29 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
               vacia="No descontar"
             />
             <p className="nota">Se descuenta de esa cuenta y aparece en su historial. Si lo desmarcas, la plata vuelve. Elige <b>No descontar</b> si ya bajaste el saldo a mano.</p>
+          </>
+        )}
+
+        {tipo === 'meprestaron' && (
+          <>
+            <Campo label="¿Quién te prestó?"><input name="persona" placeholder="Juan, mi mamá… (opcional)" autoComplete="off" autoFocus /></Campo>
+            <Campo label="¿Cuánto?"><Monto name="monto" /></Campo>
+            <SelectorCuenta cuentas={cuentas} etiqueta="¿A dónde entró?" defecto={cuentas.find((c) => c.principal)?.id ?? null} obligatorio />
+            <Campo label="Nota (opcional)"><input name="nota" placeholder="Para el arriendo, le pago en diciembre…" autoComplete="off" /></Campo>
+            <p className="nota">No cuenta como ingreso: la plata entra a tu cuenta, pero queda en <b>Debes</b> y no la cuento como plata libre hasta que la pagues.</p>
+          </>
+        )}
+
+        {tipo === 'pagarDeuda' && editor.tipo === 'pagarDeuda' && (
+          <>
+            <input type="hidden" name="id" value={editor.item.id} />
+            <p className="nota">
+              Le debes <b className="num">{pesos(editor.item.pendiente)}</b>
+              {editor.item.pendiente < editor.item.monto ? <> de <b className="num">{pesos(editor.item.monto)}</b> (ya le pagaste {pesos(editor.item.monto - editor.item.pendiente)})</> : null}.
+            </p>
+            <Campo label="¿Cuánto le pagaste?"><Monto name="monto" defaultValue={editor.item.pendiente} /></Campo>
+            <SelectorCuenta cuentas={cuentas} etiqueta="¿De dónde salió?" defecto={editor.item.cuentaId} obligatorio />
+            <p className="nota">No cuenta como gasto: era plata que debías. Si le pagas por partes, registra cada pago.</p>
           </>
         )}
 

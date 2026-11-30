@@ -7,12 +7,12 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, Banknote, CalendarClo
 import { Plastico, Reverso, useGiroscopio } from './Plastico';
 import { mesDentroDe, planDeudas, simularPago, tasaMensual } from '@/lib/consejos';
 import { CurvaPatrimonio } from './graficas';
-import type { Cuenta, Deuda, MovCredito, Prestamo, PuntoPatrimonio, Resumen } from '@/lib/datos';
+import type { Cuenta, Deuda, MovCredito, DeudaPersona, Prestamo, PuntoPatrimonio, Resumen } from '@/lib/datos';
 import type { Editor } from './Modal';
 import { fechaCorta, pesos } from './util';
 
-export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, hoyClave, abrir }: {
-  deudas: Deuda[]; cuentas: Cuenta[]; r: Resumen; mov: Record<number, MovCredito[]>; patrimonio: PuntoPatrimonio[]; prestamos: Prestamo[]; hoyClave: string;
+export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, debes, hoyClave, abrir }: {
+  deudas: Deuda[]; cuentas: Cuenta[]; r: Resumen; mov: Record<number, MovCredito[]>; patrimonio: PuntoPatrimonio[]; prestamos: Prestamo[]; debes: DeudaPersona[]; hoyClave: string;
   abrir: (e: Editor) => void;
 }) {
   const enCuentas = cuentas.reduce((s, c) => s + c.saldo, 0);
@@ -28,7 +28,8 @@ export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, hoyCl
   const raiz = useRef<HTMLDivElement>(null);
   const pedirGiro = useGiroscopio(raiz);
   const teDeben = prestamos.reduce((s, p) => s + p.pendiente, 0);
-  const patrimonioHoy = enCuentas + teDeben - total;
+  const debesTotal = debes.reduce((s, d) => s + d.pendiente, 0);
+  const patrimonioHoy = enCuentas + teDeben - total - debesTotal;
   const cupoTotal = tarjetas.reduce((s, t) => s + (t.cupo ?? 0), 0);
   const usadoTotal = tarjetas.reduce((s, t) => s + (t.cupo ? t.saldo : 0), 0);
 
@@ -48,7 +49,7 @@ export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, hoyCl
         <div className="bloque-cab">
           <div>
             <h2 id="t-patrimonio"><TrendingUp size={18} aria-hidden className="ico-titulo" /> Tu patrimonio</h2>
-            <p className="sub">Lo que tienes en cuentas (metas incluidas) más lo que te deben, menos lo que debes</p>
+            <p className="sub">Lo que tienes en cuentas (metas incluidas) más lo que te deben, menos lo que debes (créditos y personas)</p>
           </div>
           <b className={`patrimonio-cifra num ${patrimonioHoy < 0 ? 'neg' : ''}`}><Contador valor={patrimonioHoy} /></b>
         </div>
@@ -92,6 +93,7 @@ export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, hoyCl
       )}
 
       <TeDeben prestamos={prestamos} hoyClave={hoyClave} abrir={abrir} />
+      <Debes debes={debes} hoyClave={hoyClave} abrir={abrir} />
 
       {/* ---------- Billetera de tarjetas ---------- */}
       <div className="bloque-cab">
@@ -450,6 +452,47 @@ function Historial({ mov, hoyClave }: { mov?: MovCredito[]; hoyClave: string }) 
 }
 
 /** Te deben: plata que prestaste. Salió de tu cuenta pero no es gasto; cuando te pagan, no es ingreso. */
+/** Plata que te prestaron: está en tus cuentas, pero no es tuya (no cuenta como plata libre). */
+function Debes({ debes, hoyClave, abrir }: { debes: DeudaPersona[]; hoyClave: string; abrir: (e: Editor) => void }) {
+  const pendientes = debes.filter((d) => d.pendiente > 0);
+  const total = pendientes.reduce((s, d) => s + d.pendiente, 0);
+  return (
+    <section aria-labelledby="t-debes" className="te-deben">
+      <div className="bloque-cab">
+        <h2 id="t-debes"><HandCoins size={18} aria-hidden className="ico-titulo" /> Debes</h2>
+        <button className="btn chico" onClick={() => abrir({ tipo: 'meprestaron' })}><Plus size={16} aria-hidden /> Me prestaron</button>
+      </div>
+      {pendientes.length ? (
+        <div className="bloque-lista">
+          <p className="sub te-deben-total">Le debes <b className="num">{pesos(total)}</b> a otras personas. Está en tus cuentas, pero no la cuento como plata libre.</p>
+          <ul className="libro">
+            {pendientes.map((d) => (
+              <li key={d.id}>
+                <button className="fila" onClick={() => abrir({ tipo: 'pagarDeuda', item: d })} aria-label={`Le debes ${pesos(d.pendiente)} a ${d.persona}. Registrar pago`}>
+                  <span className="fila-ico debes-ico" aria-hidden><HandCoins size={16} /></span>
+                  <span className="fila-txt">
+                    <span className="fila-nombre">{d.persona}</span>
+                    <span className="fila-sub">
+                      Desde {fechaCorta(d.fecha, hoyClave).toLowerCase()}
+                      {d.pendiente < d.monto ? ` · ya le pagaste ${pesos(d.monto - d.pendiente)} de ${pesos(d.monto)}` : ''}
+                      {d.nota ? ` · ${d.nota}` : ''}
+                    </span>
+                  </span>
+                  <span className="puntos" aria-hidden />
+                  <span className="fila-monto num">{pesos(d.pendiente)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="sub">Toca uno cuando le pagues. Desde Telegram: <code>le pagué 20 mil a {pendientes[0].persona.toLowerCase()}</code></p>
+        </div>
+      ) : (
+        <p className="sub">No le debes plata a nadie. Si alguien te presta: <code>me prestaron 100 mil en nequi</code>. No cuenta como ingreso.</p>
+      )}
+    </section>
+  );
+}
+
 function TeDeben({ prestamos, hoyClave, abrir }: { prestamos: Prestamo[]; hoyClave: string; abrir: (e: Editor) => void }) {
   const pendientes = prestamos.filter((p) => p.pendiente > 0);
   const pagados = prestamos.filter((p) => p.pendiente === 0);

@@ -136,6 +136,15 @@ const SENTENCIAS = [
     monto INTEGER NOT NULL CHECK (monto > 0), cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL)`,
   // Cuenta dividida ("la vaca"): los préstamos que salen de un gasto
   `ALTER TABLE prestamos ADD COLUMN IF NOT EXISTS gasto_id INTEGER`,
+  // Plata que TE prestaron ("debes"): entra a tu cuenta pero no es ingreso ni plata libre
+  `CREATE TABLE IF NOT EXISTS deudas_personas (
+    id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), persona TEXT NOT NULL,
+    monto INTEGER NOT NULL CHECK (monto > 0), pendiente INTEGER NOT NULL,
+    cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL, nota TEXT)`,
+  `CREATE TABLE IF NOT EXISTS pagos_deuda_persona (
+    id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deuda_id INTEGER NOT NULL REFERENCES deudas_personas(id) ON DELETE CASCADE,
+    monto INTEGER NOT NULL CHECK (monto > 0), cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL)`,
   // Categorías que crea el usuario, con su emoji y color
   `CREATE TABLE IF NOT EXISTS categorias_propias (
     nombre TEXT PRIMARY KEY, emoji TEXT, color TEXT, creada TIMESTAMPTZ NOT NULL DEFAULT now())`,

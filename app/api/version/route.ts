@@ -28,7 +28,8 @@ export async function GET() {
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) FROM aportes_meta),
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) FROM presupuestos),
       (SELECT count(*) || ':' || COALESCE(sum(hashtext(estado)), 0) FROM retos),
-      (SELECT count(*) || ':' || COALESCE(sum(pendiente), 0) FROM prestamos)
+      (SELECT count(*) || ':' || COALESCE(sum(pendiente), 0) FROM prestamos),
+      (SELECT count(*) || ':' || COALESCE(sum(pendiente), 0) FROM deudas_personas)
     )) AS v`);
   return Response.json({ v: String(r?.v ?? '') }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -68,6 +68,8 @@ export type Resumen = {
   enCuentas: number;
   /** Total apartado en metas de ahorro (no se cuenta como plata libre). */
   apartadoMetas: number;
+  /** Plata que te prestaron y aún debes: está en tus cuentas pero no es tuya. */
+  debesPersonas: number;
   /** Ingresos del mes menos todo lo que salió este mes (el "balance" del mes). */
   balanceMes: number;
   ingresos: number;
@@ -519,6 +521,9 @@ export async function movimientosCuenta(id: number, limite = 40): Promise<{
        UNION ALL SELECT pf.fecha, 'pago', f.concepto || ' (gasto fijo)', -pf.monto, NULL, NULL
          FROM pagos_fijos pf JOIN fijos f ON f.id = pf.fijo_id WHERE pf.cuenta_id = $1 AND pf.monto IS NOT NULL
        UNION ALL SELECT fecha, 'sale', 'Préstamo a ' || persona, -monto, NULL, NULL FROM prestamos WHERE cuenta_id = $1
+       UNION ALL SELECT fecha, 'entra', persona || ' te prestó', monto, NULL, NULL FROM deudas_personas WHERE cuenta_id = $1
+       UNION ALL SELECT pg.fecha, 'sale', 'Le pagaste a ' || dp.persona, -pg.monto, NULL, NULL
+         FROM pagos_deuda_persona pg JOIN deudas_personas dp ON dp.id = pg.deuda_id WHERE pg.cuenta_id = $1
        UNION ALL SELECT pp.fecha, 'entra', p.persona || ' te devolvió', pp.monto, NULL, NULL
          FROM pagos_prestamo pp JOIN prestamos p ON p.id = pp.prestamo_id WHERE pp.cuenta_id = $1
        UNION ALL SELECT fecha, 'ajuste', 'Pusiste el saldo a mano', despues - antes, antes, despues FROM ajustes_saldo WHERE cuenta_id = $1
@@ -570,7 +575,7 @@ export async function registrarPatrimonio() {
      SELECT (now() AT TIME ZONE '${ZONA}')::date,
             -- Lo apartado para metas sigue dentro de tus cuentas: no se suma otra vez
             (SELECT COALESCE(SUM(saldo), 0) FROM cuentas) + (SELECT COALESCE(SUM(pendiente), 0) FROM prestamos),
-            (SELECT COALESCE(SUM(saldo), 0) FROM deudas)
+            (SELECT COALESCE(SUM(saldo), 0) FROM deudas) + (SELECT COALESCE(SUM(pendiente), 0) FROM deudas_personas)
      ON CONFLICT (fecha) DO UPDATE SET activos = EXCLUDED.activos, deudas = EXCLUDED.deudas`,
   );
 }
@@ -910,6 +915,157 @@ export async function convertirEnPrestamo(gastoId: number, persona: string): Pro
   return n(r.id);
 }
 
+// ---------- Plata que te prestaron ("debes") ----------
+
+export type PagoDeudaPersona = { id: number; fecha: string; monto: number; cuentaId: number | null };
+export type DeudaPersona = {
+  id: number; fecha: string; persona: string; monto: number; pendiente: number; cuentaId: number | null; nota: string | null;
+  pagos: PagoDeudaPersona[];
+};
+
+export async function deudasPersonas(soloPendientes = false): Promise<DeudaPersona[]> {
+  const [rows, pagos] = await Promise.all([
+    sql().query(`SELECT id, fecha, persona, monto, pendiente, cuenta_id, nota FROM deudas_personas
+      ${soloPendientes ? 'WHERE pendiente > 0' : ''} ORDER BY (pendiente > 0) DESC, fecha DESC LIMIT 200`),
+    sql()`SELECT id, fecha, deuda_id, monto, cuenta_id FROM pagos_deuda_persona ORDER BY fecha`,
+  ]);
+  return rows.map((r) => ({
+    id: n(r.id), fecha: String(r.fecha), persona: String(r.persona), monto: n(r.monto), pendiente: n(r.pendiente),
+    cuentaId: nulo(r.cuenta_id), nota: r.nota ? String(r.nota) : null,
+    pagos: pagos.filter((p) => n(p.deuda_id) === n(r.id)).map((p) => ({ id: n(p.id), fecha: String(p.fecha), monto: n(p.monto), cuentaId: nulo(p.cuenta_id) })),
+  }));
+}
+
+/** Te prestaron plata: entra a tu cuenta, pero no es ingreso (queda en "Debes"). */
+export async function crearDeudaPersona(p: { persona: string; monto: number; cuentaId: number | null; nota?: string | null }): Promise<number> {
+  const [r] = await sql()`
+    INSERT INTO deudas_personas (persona, monto, pendiente, cuenta_id, nota)
+    VALUES (${p.persona.slice(0, 60)}, ${p.monto}, ${p.monto}, ${p.cuentaId}, ${p.nota ?? null}) RETURNING id`;
+  await moverCuenta(p.cuentaId, p.monto);
+  return n(r.id);
+}
+
+/** Le pone cuenta a una deuda que se anotó sin ella (botón del bot): ahí sí entra la plata. */
+export async function asignarCuentaDeudaPersona(id: number, cuentaId: number) {
+  const [p] = await sql()`UPDATE deudas_personas SET cuenta_id = ${cuentaId} WHERE id = ${id} AND cuenta_id IS NULL RETURNING monto`;
+  if (p) await moverCuenta(cuentaId, n(p.monto));
+  return Boolean(p);
+}
+
+/** Le pagas (todo o una parte) a quien te prestó: sale de tu cuenta y baja lo que debes. No es gasto. */
+export async function pagarDeudaPersona(id: number, monto: number, cuentaId: number | null) {
+  const [p] = await sql()`SELECT pendiente FROM deudas_personas WHERE id = ${id}`;
+  if (!p) return null;
+  const abono = Math.min(monto, n(p.pendiente));
+  if (abono <= 0) return { abono: 0, pendiente: n(p.pendiente), pagoId: null as number | null };
+  const [pg] = await sql()`INSERT INTO pagos_deuda_persona (deuda_id, monto, cuenta_id) VALUES (${id}, ${abono}, ${cuentaId}) RETURNING id`;
+  const [q] = await sql()`UPDATE deudas_personas SET pendiente = pendiente - ${abono} WHERE id = ${id} RETURNING pendiente`;
+  await moverCuenta(cuentaId, -abono);
+  return { abono, pendiente: n(q.pendiente), pagoId: n(pg.id) as number | null };
+}
+
+export async function asignarCuentaPagoDeudaPersona(pagoId: number, cuentaId: number) {
+  const [p] = await sql()`UPDATE pagos_deuda_persona SET cuenta_id = ${cuentaId} WHERE id = ${pagoId} AND cuenta_id IS NULL RETURNING monto`;
+  if (p) await moverCuenta(cuentaId, -n(p.monto));
+  return Boolean(p);
+}
+
+/** Borra la deuda (si fue un error): saca la plata que había entrado y devuelve lo que habías pagado. */
+export async function borrarDeudaPersona(id: number) {
+  const pagos = await sql()`SELECT monto, cuenta_id FROM pagos_deuda_persona WHERE deuda_id = ${id}`;
+  const [p] = await sql()`DELETE FROM deudas_personas WHERE id = ${id} RETURNING monto, cuenta_id`;
+  if (!p) return false;
+  await moverCuenta(nulo(p.cuenta_id), -n(p.monto));
+  for (const x of pagos) await moverCuenta(nulo(x.cuenta_id), n(x.monto));
+  return true;
+}
+
+export async function borrarPagoDeudaPersona(pagoId: number) {
+  const [p] = await sql()`DELETE FROM pagos_deuda_persona WHERE id = ${pagoId} RETURNING deuda_id, monto, cuenta_id`;
+  if (!p) return false;
+  await sql()`UPDATE deudas_personas SET pendiente = pendiente + ${n(p.monto)} WHERE id = ${n(p.deuda_id)}`;
+  await moverCuenta(nulo(p.cuenta_id), n(p.monto));
+  return true;
+}
+
+// ---------- Deshacer lo último (sea lo que sea) ----------
+
+export type TipoAccion = 'gasto' | 'ingreso' | 'abono' | 'compra' | 'transferencia' | 'prestamo' | 'cobro' | 'deuda_persona' | 'pago_persona' | 'fijo';
+export type Accion = { tipo: TipoAccion; id: number; fecha: string; texto: string; monto: number; mes: string | null };
+
+/** Lo último que registraste, de cualquier tipo: gasto, ingreso, pago a una tarjeta, transferencia, préstamo… */
+export async function ultimaAccion(): Promise<Accion | null> {
+  const [r] = await sql().query(
+    `SELECT * FROM (
+       SELECT 'gasto' AS tipo, id, fecha, concepto AS texto, monto, NULL AS mes FROM gastos
+       UNION ALL SELECT 'ingreso', id, fecha, concepto, monto, NULL FROM ingresos
+       UNION ALL SELECT 'abono', a.id, a.fecha, 'Pago a la ' || d.nombre, a.monto, NULL FROM abonos a JOIN deudas d ON d.id = a.deuda_id
+       UNION ALL SELECT 'compra', c.id, c.fecha, c.concepto || ' con la ' || d.nombre, c.monto, NULL FROM compras_credito c JOIN deudas d ON d.id = c.deuda_id
+       UNION ALL SELECT 'transferencia', id, fecha, COALESCE(nota, 'Movimiento entre cuentas'), monto, NULL FROM transferencias
+       UNION ALL SELECT 'prestamo', id, fecha, 'Préstamo a ' || persona, monto, NULL FROM prestamos WHERE gasto_id IS NULL
+       UNION ALL SELECT 'cobro', pp.id, pp.fecha, p.persona || ' te devolvió', pp.monto, NULL FROM pagos_prestamo pp JOIN prestamos p ON p.id = pp.prestamo_id
+       UNION ALL SELECT 'deuda_persona', id, fecha, persona || ' te prestó', monto, NULL FROM deudas_personas
+       UNION ALL SELECT 'pago_persona', pg.id, pg.fecha, 'Le pagaste a ' || dp.persona, pg.monto, NULL
+         FROM pagos_deuda_persona pg JOIN deudas_personas dp ON dp.id = pg.deuda_id
+       UNION ALL SELECT 'fijo', pf.fijo_id, pf.fecha, f.concepto || ' (gasto fijo pagado)', COALESCE(pf.monto, f.monto), pf.mes
+         FROM pagos_fijos pf JOIN fijos f ON f.id = pf.fijo_id
+     ) m ORDER BY fecha DESC, id DESC LIMIT 1`,
+  );
+  return r ? { tipo: r.tipo as TipoAccion, id: n(r.id), fecha: String(r.fecha), texto: String(r.texto), monto: n(r.monto), mes: r.mes ? String(r.mes) : null } : null;
+}
+
+/** Pago a un crédito que fue un error: vuelve el saldo de la deuda y la plata a la cuenta. */
+export async function borrarAbono(id: number) {
+  const [a] = await sql()`DELETE FROM abonos WHERE id = ${id} RETURNING deuda_id, monto, cuenta_id`;
+  if (!a) return false;
+  await sql()`UPDATE deudas SET saldo = saldo + ${n(a.monto)} WHERE id = ${n(a.deuda_id)}`;
+  await moverCuenta(nulo(a.cuenta_id), n(a.monto));
+  return true;
+}
+
+export async function borrarCompraCredito(id: number) {
+  const [c] = await sql()`DELETE FROM compras_credito WHERE id = ${id} RETURNING deuda_id, monto`;
+  if (!c) return false;
+  await sql()`
+    UPDATE deudas SET saldo = GREATEST(saldo - ${n(c.monto)}, 0), monto_original = GREATEST(COALESCE(monto_original, 0) - ${n(c.monto)}, 0)
+    WHERE id = ${n(c.deuda_id)}`;
+  return true;
+}
+
+export async function borrarPagoPrestamo(id: number) {
+  const [p] = await sql()`DELETE FROM pagos_prestamo WHERE id = ${id} RETURNING prestamo_id, monto, cuenta_id`;
+  if (!p) return false;
+  await sql()`UPDATE prestamos SET pendiente = pendiente + ${n(p.monto)} WHERE id = ${n(p.prestamo_id)}`;
+  await moverCuenta(nulo(p.cuenta_id), -n(p.monto));
+  return true;
+}
+
+/** Deshace una acción concreta (la que se le mostró al usuario para confirmar). */
+export async function deshacerAccion(tipo: TipoAccion, id: number, mes?: string | null): Promise<boolean> {
+  switch (tipo) {
+    case 'gasto': { const g = await gastoPorId(id); if (!g) return false; await borrarGasto(id); return true; }
+    case 'ingreso': { const i = await ingresoPorId(id); if (!i) return false; await borrarIngreso(id); return true; }
+    case 'abono': return borrarAbono(id);
+    case 'compra': return borrarCompraCredito(id);
+    case 'transferencia': {
+      const [t] = await sql()`SELECT id FROM transferencias WHERE id = ${id}`;
+      if (!t) return false;
+      await borrarTransferencia(id);
+      return true;
+    }
+    case 'prestamo': {
+      const [p] = await sql()`SELECT id FROM prestamos WHERE id = ${id}`;
+      if (!p) return false;
+      await borrarPrestamo(id);
+      return true;
+    }
+    case 'cobro': return borrarPagoPrestamo(id);
+    case 'deuda_persona': return borrarDeudaPersona(id);
+    case 'pago_persona': return borrarPagoDeudaPersona(id);
+    case 'fijo': return marcarFijo(id, false, mes ?? mesClave());
+  }
+}
+
 export type Division = { personas: number; parte: number; teDeben: number; deudores: { persona: string; monto: number }[] };
 
 /** Si el gasto ya se dividió: entre cuántos y cuánto te deben por él. */
@@ -1042,6 +1198,7 @@ export async function resumen(mesPedido?: string): Promise<Resumen> {
         (SELECT COUNT(*) FROM cuentas) AS num_cuentas,
         (SELECT COALESCE(SUM(saldo), 0) FROM cuentas) AS en_cuentas,
         (SELECT COALESCE(SUM(monto), 0) FROM aportes_meta) AS apartado_metas,
+        (SELECT COALESCE(SUM(pendiente), 0) FROM deudas_personas) AS debes_personas,
         (SELECT COALESCE(SUM(monto), 0) FROM gastos
            WHERE (fecha AT TIME ZONE '${ZONA}')::date > (now() AT TIME ZONE '${ZONA}')::date - 7) AS ultimos7,
         (SELECT COALESCE(AVG(t), 0) FROM (
@@ -1063,7 +1220,7 @@ export async function resumen(mesPedido?: string): Promise<Resumen> {
     ahorro: n(tot.ahorro),
     gastadoHoy: n(tot.hoy),
     gastadoHoyConCuenta: n(tot.hoy_con_cuenta),
-    cuentas: n(tot.num_cuentas) > 0 ? { total: n(tot.en_cuentas), apartadoMetas: n(tot.apartado_metas) } : null,
+    cuentas: n(tot.num_cuentas) > 0 ? { total: n(tot.en_cuentas), apartadoMetas: n(tot.apartado_metas), debesPersonas: n(tot.debes_personas) } : null,
     ultimos7: n(tot.ultimos7),
     ingresoPromedio: n(tot.ingreso_promedio),
     porCategoria: cats.map((c) => ({ categoria: String(c.categoria), total: n(c.total) })),
@@ -1079,7 +1236,7 @@ export function calcularResumen(d: {
   mes?: string;
   ingresos: number; variables: number; ahorro?: number; gastadoHoy: number; ultimos7: number; ingresoPromedio?: number;
   /** Si tienes cuentas registradas: su saldo total y lo apartado en metas. */
-  cuentas?: { total: number; apartadoMetas: number } | null;
+  cuentas?: { total: number; apartadoMetas: number; debesPersonas?: number } | null;
   gastadoHoyConCuenta?: number;
   porCategoria: Resumen['porCategoria']; porCategoriaMesAnterior: Resumen['porCategoria'];
   deudas: Deuda[]; fijos: Fijo[]; topes?: Record<string, number>;
@@ -1107,7 +1264,8 @@ export function calcularResumen(d: {
   // Con cuentas registradas, lo libre es tu plata real: lo que tienes menos lo que aún debes pagar este mes
   // y lo apartado para metas. Para meses pasados (o sin cuentas) se usa el balance del mes.
   const modo: Resumen['modo'] = d.cuentas && hoy.esActual ? 'cuentas' : 'mes';
-  const disponible = modo === 'cuentas' ? d.cuentas!.total - totalPendiente - d.cuentas!.apartadoMetas : balanceMes;
+  const debesPersonas = d.cuentas?.debesPersonas ?? 0;
+  const disponible = modo === 'cuentas' ? d.cuentas!.total - totalPendiente - d.cuentas!.apartadoMetas - debesPersonas : balanceMes;
 
   const pago = proximoPago(hoy);
   const gastadoHoy = hoy.esActual ? d.gastadoHoy : 0;
@@ -1135,6 +1293,7 @@ export function calcularResumen(d: {
     modo,
     enCuentas: d.cuentas?.total ?? 0,
     apartadoMetas: d.cuentas?.apartadoMetas ?? 0,
+    debesPersonas,
     balanceMes,
     ingresos: d.ingresos,
     cuotas,

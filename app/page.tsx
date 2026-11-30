@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const esActual = mes === mesClave();
   if (esActual) await db.registrarPatrimonio().catch(() => {});
 
-  const [categoriasPropias, prestamos] = await Promise.all([db.categoriasPropias(), db.prestamos()]);
+  const [categoriasPropias, prestamos, debes] = await Promise.all([db.categoriasPropias(), db.prestamos(), db.deudasPersonas()]);
   const [resumen, gastos, ingresos, deudas, fijos, porDia, historial, movCredito, cuentas, metas, transferencias, hormiga, suscripciones, patrimonio, meses, retos] =
     await Promise.all([
       db.resumen(mes),
@@ -42,6 +42,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       meses={meses}
       categorias={categoriasPropias}
       prestamos={prestamos}
+      debes={debes}
       resumen={resumen}
       gastos={gastos}
       ingresos={ingresos}

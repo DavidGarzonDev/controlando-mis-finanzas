@@ -219,7 +219,7 @@ export async function pagarFijoAccion(fd: FormData) {
   refrescar();
 }
 
-export async function borrar(tipo: 'gasto' | 'ingreso' | 'deuda' | 'fijo' | 'cuenta' | 'meta' | 'transferencia' | 'prestamo', id: number) {
+export async function borrar(tipo: 'gasto' | 'ingreso' | 'deuda' | 'fijo' | 'cuenta' | 'meta' | 'transferencia' | 'prestamo' | 'deudaPersona', id: number) {
   await listo();
   if (tipo === 'gasto') await db.borrarGasto(id);
   if (tipo === 'ingreso') await db.borrarIngreso(id);
@@ -229,6 +229,7 @@ export async function borrar(tipo: 'gasto' | 'ingreso' | 'deuda' | 'fijo' | 'cue
   if (tipo === 'meta') await db.borrarMeta(id);
   if (tipo === 'transferencia') await db.borrarTransferencia(id);
   if (tipo === 'prestamo') await db.borrarPrestamo(id);
+  if (tipo === 'deudaPersona') await db.borrarDeudaPersona(id);
   refrescar();
 }
 
@@ -380,6 +381,23 @@ export async function crearPrestamoAccion(fd: FormData) {
   const persona = texto(fd, 'persona');
   if (!monto || !persona) return;
   await db.crearPrestamo({ persona: persona[0].toUpperCase() + persona.slice(1), monto, cuentaId: await cuentaDe(fd), nota: texto(fd, 'nota') || null });
+  refrescar();
+}
+/** Te prestaron plata: entra a la cuenta pero queda en "Debes" (no es ingreso). */
+export async function crearDeudaPersonaAccion(fd: FormData) {
+  await listo();
+  const monto = entero(fd, 'monto');
+  const persona = texto(fd, 'persona') || 'Alguien';
+  if (!monto) return;
+  await db.crearDeudaPersona({ persona: persona[0].toUpperCase() + persona.slice(1), monto, cuentaId: await cuentaDe(fd), nota: texto(fd, 'nota') || null });
+  refrescar();
+}
+/** Le pagas (todo o una parte) a quien te prestó. No es gasto. */
+export async function pagarDeudaPersonaAccion(fd: FormData) {
+  await listo();
+  const id = idDe(fd);
+  const monto = entero(fd, 'monto');
+  if (id && monto > 0) await db.pagarDeudaPersona(id, monto, await cuentaDe(fd));
   refrescar();
 }
 export async function cobrarPrestamoAccion(fd: FormData) {

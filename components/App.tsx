@@ -10,7 +10,7 @@ import { borrar } from '@/app/actions';
 import { comercioDe } from '@/lib/comercios';
 import type { Consejo, Nivel } from '@/lib/consejos';
 import type {
-  Cuenta, Deuda, Fijo, Gasto, Hormiga, Ingreso, Meta, MesHistorial, MovCredito, Pendiente, Prestamo, PuntoPatrimonio, Resumen as TResumen,
+  Cuenta, Deuda, Fijo, Gasto, Hormiga, Ingreso, Meta, MesHistorial, MovCredito, Pendiente, DeudaPersona, Prestamo, PuntoPatrimonio, Resumen as TResumen,
   Suscripcion, Transferencia,
 } from '@/lib/datos';
 import type { Hoy } from '@/lib/fechas';
@@ -41,6 +41,7 @@ type Props = {
   retos: Reto[];
   categorias: CategoriaPropia[];
   prestamos: Prestamo[];
+  debes: DeudaPersona[];
 };
 type Tab = 'resumen' | 'movimientos' | 'billetera' | 'plan';
 
@@ -260,7 +261,7 @@ export default function App(p: Props) {
             <Movimientos gastos={p.gastos} ingresos={p.ingresos} transferencias={p.transferencias} prestamos={p.prestamos} cuentas={p.cuentas} r={p.resumen} mes={p.mes} hoyClave={hoyClave} abrir={setEditor} />
           )}
           {tab === 'billetera' && (
-            <Creditos deudas={p.deudas} cuentas={p.cuentas} r={p.resumen} mov={p.movCredito} patrimonio={p.patrimonio} prestamos={p.prestamos} hoyClave={hoyClave} abrir={setEditor} />
+            <Creditos deudas={p.deudas} cuentas={p.cuentas} r={p.resumen} mov={p.movCredito} patrimonio={p.patrimonio} prestamos={p.prestamos} debes={p.debes} hoyClave={hoyClave} abrir={setEditor} />
           )}
           {tab === 'plan' && <Plan fijos={p.fijos} metas={p.metas} retos={p.retos} r={p.resumen} mes={p.mes} abrir={setEditor} avisar={avisar} />}
         </main>
@@ -483,6 +484,7 @@ function Bento({ r, porDia, historial, patrimonio, limite, teDeben, abrir, ir }:
         <span className="ficha-sub">
           {r.modo === 'cuentas' ? <>En cuentas <b className="num">{pesos(r.enCuentas)}</b> · por pagar <b className="num">{pesos(r.totalPendiente)}</b></> : <>Entró <b className="num">{pesos(r.ingresos)}</b> este mes</>}
           {teDeben > 0 && <> · te deben <b className="num pos">{pesos(teDeben)}</b></>}
+          {r.debesPersonas > 0 && <> · debes <b className="num">{pesos(r.debesPersonas)}</b></>}
         </span>
         {enCuentas.length >= 2 && <Chispa valores={enCuentas} etiqueta="Lo que tienes en cuentas, últimos días" />}
       </button>
@@ -565,7 +567,7 @@ function Medidor({ r, abrir }: { r: TResumen; abrir: (e: Editor) => void }) {
         <p className="medidor-cifra num"><Contador valor={-r.disponible} /></p>
         <p className="medidor-texto">
           {r.modo === 'cuentas'
-            ? `Tienes ${pesos(r.enCuentas)} y te falta pagar ${pesos(r.totalPendiente)} este mes${r.apartadoMetas ? ` (más ${pesos(r.apartadoMetas)} apartados en metas)` : ''}. Hasta el ${fechaPago} gasta solo en lo necesario.`
+            ? `Tienes ${pesos(r.enCuentas)}${r.totalPendiente ? ` y te falta pagar ${pesos(r.totalPendiente)} este mes` : ''}${r.apartadoMetas ? ` (más ${pesos(r.apartadoMetas)} apartados en metas)` : ''}${r.debesPersonas ? `, pero ${pesos(r.debesPersonas)} son plata que debes a otras personas` : ''}. Hasta el ${fechaPago} gasta solo en lo necesario.`
             : `Lo que debes pagar y lo que has gastado ya supera lo que te ha entrado. Hasta el ${fechaPago} gasta solo en lo necesario.`}
         </p>
       </section>

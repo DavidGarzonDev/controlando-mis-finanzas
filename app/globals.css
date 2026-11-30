@@ -2812,3 +2812,6 @@ a.entrar-btn { text-decoration: none; }
 .dividir { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; }
 .dividir > span { font-size: 0.84rem; color: var(--tinta-2, inherit); margin-right: 4px; }
 .dividir .chip { min-width: 40px; justify-content: center; }
+
+/* Debes (plata que te prestaron) */
+.debes-ico { background: color-mix(in oklab, #d97706 14%, transparent); color: #b45309; }

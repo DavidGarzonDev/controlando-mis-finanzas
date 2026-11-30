@@ -15,6 +15,7 @@ import { esc, pesos, type Boton } from './telegram';
 export type Respuesta = string | { texto: string; botones: Boton[][]; menu?: boolean; semana?: boolean };
 import { bancoEnTexto, bancoPorId } from './bancos';
 import { montoEnDolares, trm, type Trm } from './trm';
+import { RE_ME_PRESTARON, botonDeber, mePrestaron, pagarAPersona, preguntarDeshacer, textoDebes } from './deber';
 
 const AYUDA = `<b>Cómo usarme</b>
 Escríbeme el gasto como te salga:
@@ -67,7 +68,12 @@ También puedes mandarme una <b>nota de voz</b> o la <b>foto de un recibo</b>.
 /pague gimnasio — marca un gasto fijo o una cuota como pagada
 <code>ya pagué la cuota de la nu</code> — si la pagaste en el banco y el saldo ya está al día: solo la marca
 /ajuste -20000 — cuadra plata que no sabes en qué se fue (o +20000 si te sobra)
-/borrar — borra el último gasto
+<code>deshacer</code> o <code>cancela</code> — te muestro lo último que registraste (gasto, pago, transferencia…) y lo deshago si me dices que sí
+
+<b>Plata que te prestaron</b>
+• <code>me prestaron 100 mil en nu</code> · <code>juan me prestó 50 mil</code> — entra a la cuenta pero no es ingreso: queda en <b>Debes</b>
+• <code>le pagué 20 mil a juan</code> — baja lo que debes (no es gasto)
+/debo — a quién le debes y cuánto
 
 <b>Categorías</b>
 Debajo de cada gasto tienes los botones <b>Categoría</b>, <b>Cuenta</b> y <b>Deshacer</b>.
@@ -146,7 +152,10 @@ export async function manejarMensaje(textoCrudo: string): Promise<Respuesta> {
       return textoDeudas();
     case '/borrar':
     case '/deshacer':
-      return borrarUltimo();
+      return preguntarDeshacer();
+    case '/debo':
+    case '/debes':
+      return textoDebes();
     case '/cat':
       return corregirCategoria(args);
     case '/abono':
@@ -230,12 +239,23 @@ export async function manejarMensaje(textoCrudo: string): Promise<Respuesta> {
   if (cmd.startsWith('/')) return 'No conozco ese comando. Escribe /ayuda.';
   // "cancela", "bórralo", "me equivoqué", "deshacer": borra el último movimiento
   if (/^(cancela(r|lo)?|b[oó]rra(lo|r)?|borra eso|eso no|me equivoqu[eé]|deshacer|deshaz|anula(r|lo)?|elimina(r|lo)?)(?![\p{L}\d])/iu.test(texto) && !extraerMonto(texto)) {
-    return borrarUltimo();
+    return preguntarDeshacer();
   }
+  if (/^no+[!.¡\s]*$/i.test(texto)) return 'Tranquilo. Si algo quedó mal, escribe <code>deshacer</code> y te muestro lo último que registraste para revertirlo.';
   // "ya pagué la nu" / "ya pagué la cuota de la av villas": solo marca la cuota (o el fijo) como pagada, sin mover saldos
   if (/^ya\s+(la\s+|lo\s+)?pagu[eé](?![\p{L}\d])/iu.test(texto)) {
     return yaPague(texto.replace(/^ya\s+(la\s+|lo\s+)?pagu[eé]\s*/iu, ''));
   }
+  // "le pagué 20 mil a juan", "pagué 20 mil que le debía a alguien de nu": baja lo que debes (no es gasto ni pago a tarjeta)
+  const aPersona = await pagarAPersona(texto);
+  if (aPersona) return aPersona;
+  // "me prestaron 100 mil en nu", "pedí prestado 100 mil a juan", "juan me prestó 50 mil": entra, pero la debes
+  if (RE_ME_PRESTARON.test(texto) && extraerMonto(texto)) {
+    const r = await mePrestaron(texto);
+    if (r) return r;
+  }
+  if (/^¿?(a\s+)?qui[eé]n(es)?\s+les?\s+debo\b|^¿?cu[aá]nto\s+le\s+debo\b|^¿?a\s+qui[eé]n\s+le\s+debo\b/i.test(texto)) return textoDebes();
+
   const credito = await creditoDelMensaje(texto);
   if (credito) return credito;
   if (/^ajuste\b/i.test(texto)) return ajustar(texto.replace(/^ajuste\s*/i, ''));
@@ -419,6 +439,9 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
  */
 export async function procesarBoton(dato: string): Promise<{ aviso: string; texto?: string; botones?: Boton[][] }> {
   await asegurarEsquema();
+  // Deshacer con confirmación y "debes" (plata que te prestaron)
+  const deDeber = await botonDeber(dato);
+  if (deDeber) return deDeber;
   type Abierto = 'categoria' | 'cuenta' | 'dividir' | null;
   const tarjeta = async (tipo: string, id: number, abierto: Abierto = null) =>
     tipo === 'g' ? tarjetaGasto(id, { abierto }) : tarjetaIngreso(id, { abierto: abierto === 'cuenta' ? 'cuenta' : null });
@@ -615,15 +638,6 @@ async function textoDeudas(): Promise<string> {
 }
 
 /** Borra el último gasto o ingreso (el más reciente) y devuelve la plata a su cuenta. */
-async function borrarUltimo(): Promise<string> {
-  const m = await db.ultimoMovimiento();
-  if (!m) return 'No hay movimientos para borrar.';
-  if (m.tipo === 'gasto') await db.borrarGasto(m.id);
-  else await db.borrarIngreso(m.id);
-  const cuenta = m.cuentaId ? (await db.cuentas()).find((c) => c.id === m.cuentaId) : null;
-  return `🗑️ Borré ${m.tipo === 'gasto' ? 'el gasto' : 'el ingreso'}: ${esc(m.concepto)} ${pesos(m.monto)}` +
-    (cuenta ? `\n${esc(cuenta.nombre)} quedó en ${pesos(cuenta.saldo)}.` : '');
-}
 
 async function corregirCategoria(args: string): Promise<string> {
   const propias = await db.nombresPropios();
@@ -762,7 +776,7 @@ function encontrarCredito(texto: string, ds: db.Deuda[]): db.Deuda | null {
 const RE_CUOTAS = /\b(?:a\s+)?(\d{1,2}|una|un)\s+cuotas?\b/i;
 
 /** "hice compra con la tarjeta AV Villas por 120 mil", "pagué la cuota de la Nu", "pagué 200 mil a la AV Villas". */
-async function creditoDelMensaje(texto: string): Promise<string | null> {
+async function creditoDelMensaje(texto: string): Promise<Respuesta | null> {
   const mencionaTarjeta = /\b(tarjeta|t\.?c\.?|cr[eé]dito)\b/i.test(texto);
   // Sin \b: después de una tilde ("compré", "pagué") \b no funciona en JavaScript.
   const esPago = /^(pagu[eé]|abon[eé])(?![\p{L}\d])/iu.test(texto);
@@ -792,16 +806,21 @@ async function creditoDelMensaje(texto: string): Promise<string | null> {
   if (esPago) {
     const m = extraerMonto(texto.replace(RE_CUOTAS, ' '));
     const desde = pagoDesde?.c.id ?? null;
-    const sufijo = pagoDesde ? `\nSalió de <b>${esc(pagoDesde.c.nombre)}</b>.` : '';
+    const sufijo = pagoDesde ? `\nSalió de <b>${esc(pagoDesde.c.nombre)}</b> · queda ${pesos(pagoDesde.c.saldo - (m?.monto ?? d.faltaMes))}.` : '';
+    // Sin decir de dónde salió la plata: se pregunta con botones (si no, lo libre del mes queda inflado)
+    const conCuenta = (txt: string, abonoId?: number): Respuesta =>
+      !pagoDesde && abonoId && cs.length
+        ? { texto: `${txt}\n\n¿De qué cuenta salió la plata?`, botones: [...filas(cs.slice(0, 9).map((c) => ({ texto: c.nombre, dato: `pa:${abonoId}:${c.id}` })), 3), [{ texto: 'No descontar', dato: 'nd' }]] }
+        : txt;
     if (m && !/\bcuota\b/i.test(texto)) {
       const nueva = await db.abonarDeudaPorId(d.id, m.monto, desde, /\bcapital\b/i.test(texto) ? 'capital' : 'cuota');
-      return `✓ Pago de ${pesos(m.monto)} a <b>${esc(d.nombre)}</b>. Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`;
+      return conCuenta(`✓ Pago de ${pesos(m.monto)} a <b>${esc(d.nombre)}</b>. Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`, nueva?.abonoId);
     }
     const falta = d.faltaMes;
     if (falta <= 0) return `La cuota de <b>${esc(d.nombre)}</b> ya estaba pagada este mes.`;
     const monto = m?.monto ?? falta;
     const nueva = await db.abonarDeudaPorId(d.id, monto, desde);
-    return `✓ Cuota de <b>${esc(d.nombre)}</b> pagada (${pesos(monto)}). Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`;
+    return conCuenta(`✓ Cuota de <b>${esc(d.nombre)}</b> pagada (${pesos(monto)}). Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`, nueva?.abonoId);
   }
   return null;
 }
