@@ -101,6 +101,25 @@ Solo tu chat puede registrar gastos. Si alguien más encuentra el bot, no puede 
 
 ---
 
+## Paso 7 — Registro automático desde el celular (Android, opcional)
+
+Si te da pereza escribir cada gasto, la app **Pilas para Android** lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, Davivienda… o sus SMS y correos) y registra cada compra sola. Te llega la tarjeta a Telegram para corregir la categoría si hace falta.
+
+1. En Pilas: **Plan → Conexiones → Registro automático → Descargar la app** e instálala.
+2. **Conectar mi celular** → **Abrir en la app Pilas** (desde el celular).
+3. En la app: **Dar permiso** y activa Pilas en *Acceso a notificaciones*. Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**.
+4. **Enviar prueba**. Listo.
+
+**No duplica:**
+- La misma compra que llega por la app del banco, el SMS y el correo cuenta **una** vez.
+- Si ya la habías escrito en el bot (o era un préstamo, una transferencia o una cuenta dividida), no la vuelve a anotar.
+- Si llega sola y después la escribes (`almuerzo 22 mil`), le pone tu nombre en vez de crear otra.
+- Plata que pasas entre **tus** cuentas (sale de Nequi y entra a Bancolombia) queda como transferencia, no como gasto + ingreso.
+
+**Privacidad:** solo salen del celular las notificaciones con un monto y una palabra de movimiento; nunca códigos de verificación ni chats. Van directo a **tu** Pilas con una llave que borras cuando quieras. En la app puedes apagar las apps que no sean de tus bancos. Detalles técnicos en [`android/README.md`](android/README.md).
+
+> iPhone no permite que una app lea las notificaciones de otras, así que esto solo funciona en Android. En iPhone puedes reenviarle al bot la notificación o el SMS del banco y la registra igual.
+
 ## Cómo se usa
 
 ### Gastos e ingresos

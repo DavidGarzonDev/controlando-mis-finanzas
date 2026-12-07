@@ -1,0 +1,33 @@
+# Pilas para Android
+
+App mínima que lee las notificaciones de plata de tu celular (app del banco, SMS o correo) y se las manda a **tu** Pilas, que las registra solas sin duplicar.
+
+- Hecha en Kotlin, **sin librerías de terceros**: solo lo que trae Android.
+- Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…).
+- Van directo a la dirección de tu Pilas, con una llave que solo sirve para ese celular (la borras en la web y deja de funcionar).
+- Sin señal, quedan en cola y se mandan solas cuando vuelve el internet.
+
+## Instalar
+
+1. En Pilas (web): **Plan → Conexiones → Registro automático → Descargar la app**. Abre el archivo y acepta instalar.
+2. **Conectar mi celular** → **Abrir en la app Pilas**.
+3. En la app: **Dar permiso** y activa Pilas en "Acceso a notificaciones".
+   Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**, y vuelve a intentar.
+4. **Enviar prueba** para ver que tu Pilas responde.
+
+## Compilar
+
+GitHub Actions la compila sola (`.github/workflows/android.yml`) y en `main` la publica en *Releases* como `pilas-android.apk`.
+
+En tu computador: abre la carpeta `android/` en Android Studio, o con Gradle 8.10+ y el SDK de Android: `gradle assembleRelease`.
+
+### Firma estable (opcional, recomendado)
+
+Sin llave propia, cada versión se firma con una llave de depuración distinta y para actualizar hay que desinstalar primero. Para que las actualizaciones se instalen encima:
+
+```bash
+keytool -genkeypair -v -keystore pilas.jks -alias pilas -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 pilas.jks
+```
+
+En GitHub → Settings → Secrets and variables → Actions, crea `ANDROID_KEYSTORE_BASE64` (el texto que imprime `base64`) y `ANDROID_KEYSTORE_PASSWORD` (la clave que elegiste, la misma para el almacén y la llave). Guarda `pilas.jks` en un lugar seguro y **no** lo subas al repositorio.
