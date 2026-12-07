@@ -145,6 +145,20 @@ const SENTENCIAS = [
     id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(),
     deuda_id INTEGER NOT NULL REFERENCES deudas_personas(id) ON DELETE CASCADE,
     monto INTEGER NOT NULL CHECK (monto > 0), cuenta_id INTEGER REFERENCES cuentas(id) ON DELETE SET NULL)`,
+  // El celular (app Pilas para Android) manda las notificaciones del banco con una llave propia
+  `CREATE TABLE IF NOT EXISTS celulares (
+    id SERIAL PRIMARY KEY, huella TEXT UNIQUE NOT NULL, nombre TEXT NOT NULL,
+    creado TIMESTAMPTZ NOT NULL DEFAULT now(), ultimo_uso TIMESTAMPTZ, ultima_app TEXT)`,
+  // Lo que se registró solo desde notificaciones: sirve para no duplicar (push + SMS + correo de la misma compra)
+  `CREATE TABLE IF NOT EXISTS movimientos_auto (
+    id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), dir TEXT NOT NULL, clase TEXT NOT NULL,
+    monto INTEGER NOT NULL, fuente TEXT, banco TEXT, comercio TEXT, ref TEXT, cuenta_id INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS movimientos_auto_fecha ON movimientos_auto (fecha)`,
+  `ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS origen TEXT`,
+  `ALTER TABLE compras_credito ADD COLUMN IF NOT EXISTS origen TEXT`,
+  `ALTER TABLE transferencias ADD COLUMN IF NOT EXISTS origen TEXT`,
+  // Un gasto automático que ya confirmaste escribiéndolo (no se vuelve a unir con otro)
+  `ALTER TABLE gastos ADD COLUMN IF NOT EXISTS confirmado BOOLEAN NOT NULL DEFAULT false`,
   // Categorías que crea el usuario, con su emoji y color
   `CREATE TABLE IF NOT EXISTS categorias_propias (
     nombre TEXT PRIMARY KEY, emoji TEXT, color TEXT, creada TIMESTAMPTZ NOT NULL DEFAULT now())`,

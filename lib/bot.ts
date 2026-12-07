@@ -406,6 +406,15 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
   }
 
   const categoria = dato.categoria ?? 'Otros';
+  // ¿Ya llegó solo desde la notificación del banco? Entonces no se duplica: le pongo tu nombre y tu categoría.
+  if (!division && !otroMonto) {
+    const auto = await db.gastoAutoSinConfirmar(dato.monto, 45);
+    if (auto) {
+      await db.confirmarGastoAuto(auto.id, { concepto: dato.concepto, categoria, cuentaId });
+      const t = await tarjetaGasto(auto.id, { extra: [`<i>Ya lo tenía desde la notificación del banco (${esc(auto.concepto)}): le puse tu nombre en vez de anotarlo dos veces.</i>`] });
+      return t ?? 'Listo.';
+    }
+  }
   const idGasto = await db.insertarGasto({ concepto: dato.concepto, monto: dato.monto, categoria, origen: 'telegram', texto: textoCompleto, cuentaId });
   if (otroMonto) await db.guardarDuda('gasto', idGasto, otroMonto);
   if (division && !otroMonto) await db.dividirGasto(idGasto, division.personas, division.nombres);
@@ -1130,11 +1139,17 @@ async function prestar(texto: string): Promise<Respuesta | null> {
     .trim();
   const nombre = persona ? persona[0].toUpperCase() + persona.slice(1, 60) : 'Alguien';
 
-  const id = await db.crearPrestamo({ persona: nombre, monto: m.monto, cuentaId: cuenta?.id ?? null, nota: texto.slice(0, 200) });
+  // Si el envío ya llegó solo desde la notificación del banco, ese gasto se vuelve el préstamo (no se duplica)
+  const auto = await db.gastoAutoSinConfirmar(m.monto, 45);
+  const yaLlego = Boolean(auto && /^(Envío a|Transferencia)/.test(auto.concepto));
+  const id = yaLlego
+    ? (await db.convertirEnPrestamo(auto!.id, nombre))!
+    : await db.crearPrestamo({ persona: nombre, monto: m.monto, cuentaId: cuenta?.id ?? null, nota: texto.slice(0, 200) });
   const total = (await db.prestamos(true)).reduce((s, p) => s + p.pendiente, 0);
   const lineas = [
     `🤝 Le prestaste <b>${pesos(m.monto)}</b> a <b>${esc(nombre)}</b>`,
-    cuenta ? `Salió de <b>${esc(cuenta.nombre)}</b> · queda ${pesos(cuenta.saldo - m.monto)}` : '',
+    cuenta && !yaLlego ? `Salió de <b>${esc(cuenta.nombre)}</b> · queda ${pesos(cuenta.saldo - m.monto)}` : '',
+    yaLlego ? '<i>El envío ya había llegado solo desde la notificación del banco: lo convertí en préstamo, sin duplicarlo.</i>' : '',
     'No cuenta como gasto: queda en <b>Te deben</b>.',
     `En total te deben ${pesos(total)}.`,
     `Cuando te pague: <code>me devolvió ${esc(nombre.toLowerCase())} ${m.monto >= 1000 ? `${Math.round(m.monto / 1000)} mil` : m.monto}</code>`,

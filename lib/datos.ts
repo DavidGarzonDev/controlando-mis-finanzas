@@ -247,8 +247,8 @@ export async function gastosPorDia(mes = mesClave()): Promise<number[]> {
 
 // ---------- Ingresos ----------
 
-export async function insertarIngreso(i: { concepto: string; monto: number; cuentaId?: number | null }) {
-  const rows = await sql()`INSERT INTO ingresos (concepto, monto, cuenta_id) VALUES (${i.concepto}, ${i.monto}, ${i.cuentaId ?? null}) RETURNING id`;
+export async function insertarIngreso(i: { concepto: string; monto: number; cuentaId?: number | null; origen?: 'auto' | null }) {
+  const rows = await sql()`INSERT INTO ingresos (concepto, monto, cuenta_id, origen) VALUES (${i.concepto}, ${i.monto}, ${i.cuentaId ?? null}, ${i.origen ?? null}) RETURNING id`;
   await moverCuenta(i.cuentaId, i.monto);
   return n(rows[0].id);
 }
@@ -314,11 +314,12 @@ export async function corregirMonto(tipo: 'gasto' | 'ingreso', id: number, monto
 
 // ---------- Transferencias entre cuentas ----------
 
-export async function transferir(t: { desdeId: number | null; haciaId: number | null; monto: number; nota?: string | null }) {
-  if (!t.monto || (!t.desdeId && !t.haciaId) || t.desdeId === t.haciaId) return;
-  await sql()`INSERT INTO transferencias (desde_id, hacia_id, monto, nota) VALUES (${t.desdeId}, ${t.haciaId}, ${t.monto}, ${t.nota ?? null})`;
+export async function transferir(t: { desdeId: number | null; haciaId: number | null; monto: number; nota?: string | null; origen?: 'auto' | null }): Promise<number | null> {
+  if (!t.monto || (!t.desdeId && !t.haciaId) || t.desdeId === t.haciaId) return null;
+  const [r] = await sql()`INSERT INTO transferencias (desde_id, hacia_id, monto, nota, origen) VALUES (${t.desdeId}, ${t.haciaId}, ${t.monto}, ${t.nota ?? null}, ${t.origen ?? null}) RETURNING id`;
   await moverCuenta(t.desdeId, -t.monto);
   await moverCuenta(t.haciaId, t.monto);
+  return n(r.id);
 }
 export async function borrarTransferencia(id: number) {
   const [t] = await sql()`DELETE FROM transferencias WHERE id = ${id} RETURNING desde_id, hacia_id, monto`;
@@ -402,15 +403,15 @@ export async function guardarDeuda(
  * Si se difiere a N cuotas, la cuota mensual sube en monto / N.
  * No cuenta como gasto del mes: la plata sale de tu bolsillo cuando pagas la cuota.
  */
-export async function registrarCompraCredito(id: number, c: { concepto: string; monto: number; cuotas: number }) {
+export async function registrarCompraCredito(id: number, c: { concepto: string; monto: number; cuotas: number; origen?: 'auto' | null }) {
   const cuotas = Math.max(1, Math.min(72, Math.round(c.cuotas || 1)));
   // La cuota fija no cambia: la compra se suma sola a la cuota de los próximos meses (ver deudas()).
   const rows = await sql()`
     UPDATE deudas SET saldo = saldo + ${c.monto}, monto_original = COALESCE(monto_original, 0) + ${c.monto}
     WHERE id = ${id} RETURNING nombre, saldo, cuota, cupo`;
   if (!rows[0]) return null;
-  await sql()`INSERT INTO compras_credito (deuda_id, concepto, monto, cuotas) VALUES (${id}, ${c.concepto}, ${c.monto}, ${cuotas})`;
-  return { nombre: String(rows[0].nombre), saldo: n(rows[0].saldo), cuota: n(rows[0].cuota), cupo: nulo(rows[0].cupo) };
+  const [compra] = await sql()`INSERT INTO compras_credito (deuda_id, concepto, monto, cuotas, origen) VALUES (${id}, ${c.concepto}, ${c.monto}, ${cuotas}, ${c.origen ?? null}) RETURNING id`;
+  return { nombre: String(rows[0].nombre), saldo: n(rows[0].saldo), cuota: n(rows[0].cuota), cupo: nulo(rows[0].cupo), compraId: n(compra.id) };
 }
 
 export type MovCredito = { id: string; fecha: string; tipo: 'compra' | 'abono'; concepto: string; monto: number; cuotas: number };
@@ -800,6 +801,122 @@ export async function notificacionesUltimaHora(): Promise<number> {
   return n(r?.n);
 }
 /** Un gasto del mismo monto en los últimos minutos (quizá ya lo registraste a mano). */
+// ---------- Celular: notificaciones del banco sin duplicar ----------
+
+export type Celular = { id: number; nombre: string; creado: string; ultimoUso: string | null; ultimaApp: string | null };
+const filaCelular = (r: Record<string, unknown>): Celular => ({
+  id: n(r.id), nombre: String(r.nombre), creado: String(r.creado), ultimoUso: r.ultimo_uso ? String(r.ultimo_uso) : null, ultimaApp: r.ultima_app ? String(r.ultima_app) : null,
+});
+export async function crearCelular(huella: string, nombre: string): Promise<number> {
+  const [r] = await sql()`INSERT INTO celulares (huella, nombre) VALUES (${huella}, ${nombre.slice(0, 40)}) RETURNING id`;
+  return n(r.id);
+}
+/** El celular dueño de esa llave (y anota que se usó). null si la llave no existe o la borraste. */
+export async function celularPorHuella(huella: string, app?: string | null): Promise<Celular | null> {
+  const [r] = await sql()`
+    UPDATE celulares SET ultimo_uso = now(), ultima_app = COALESCE(${app ?? null}, ultima_app)
+    WHERE huella = ${huella} RETURNING id, nombre, creado, ultimo_uso, ultima_app`;
+  return r ? filaCelular(r) : null;
+}
+export async function celulares(): Promise<Celular[]> {
+  return (await sql()`SELECT id, nombre, creado, ultimo_uso, ultima_app FROM celulares ORDER BY creado DESC`).map(filaCelular);
+}
+export async function borrarCelular(id: number) {
+  await sql()`DELETE FROM celulares WHERE id = ${id}`;
+}
+
+export type MovAuto = { dir: 'sale' | 'entra'; clase: string; monto: number; fuente: string | null; banco: string | null; comercio: string | null; ref: string | null; cuentaId: number | null; fecha: Date };
+export async function anotarAuto(m: MovAuto) {
+  await sql()`DELETE FROM movimientos_auto WHERE fecha < now() - interval '10 days'`;
+  await sql()`
+    INSERT INTO movimientos_auto (fecha, dir, clase, monto, fuente, banco, comercio, ref, cuenta_id)
+    VALUES (${m.fecha.toISOString()}, ${m.dir}, ${m.clase}, ${m.monto}, ${m.fuente}, ${m.banco}, ${m.comercio}, ${m.ref}, ${m.cuentaId})`;
+}
+
+/**
+ * ¿La misma plata ya llegó por OTRO canal? (la app del banco + el SMS + el correo de la misma compra).
+ * Del mismo canal no cuenta: dos pasajes de bus iguales en Nequi son dos gastos de verdad.
+ * Si los dos dicen el banco y es distinto, tampoco (pagaste lo mismo con Nequi y con Bancolombia).
+ */
+export async function autoDeOtroCanal(dir: 'sale' | 'entra', monto: number, fuente: string | null, banco: string | null, fecha: Date, minutos = 10): Promise<boolean> {
+  const rows = await sql().query(
+    `SELECT 1 FROM movimientos_auto
+     WHERE dir = $1 AND monto = $2 AND fuente IS DISTINCT FROM $3 AND (banco IS NULL OR $4::text IS NULL OR banco = $4)
+       AND fecha BETWEEN $5::timestamptz - ($6 || ' minutes')::interval AND $5::timestamptz + ($6 || ' minutes')::interval
+     LIMIT 1`,
+    [dir, monto, fuente, banco, fecha.toISOString(), String(minutos)],
+  );
+  return rows.length > 0;
+}
+
+/** Un envío/recibo automático del lado contrario (sale ↔ entra) de otro banco: juntos son plata que moviste entre tus cuentas. */
+export async function autoContrario(dir: 'sale' | 'entra', monto: number, banco: string | null, fecha: Date, minutos = 15): Promise<{ id: number; ref: string; cuentaId: number | null } | null> {
+  const [r] = await sql().query(
+    `SELECT id, ref, cuenta_id FROM movimientos_auto
+     WHERE dir = $1 AND monto = $2 AND clase IN ('envio', 'ingreso') AND ref LIKE '_:%'
+       AND (banco IS NULL OR $3::text IS NULL OR banco <> $3)
+       AND fecha BETWEEN $4::timestamptz - ($5 || ' minutes')::interval AND $4::timestamptz + ($5 || ' minutes')::interval
+     ORDER BY fecha DESC LIMIT 1`,
+    [dir, monto, banco, fecha.toISOString(), String(minutos)],
+  );
+  return r ? { id: n(r.id), ref: String(r.ref), cuentaId: nulo(r.cuenta_id) } : null;
+}
+export async function cambiarRefAuto(id: number, ref: string) {
+  await sql()`UPDATE movimientos_auto SET ref = ${ref}, clase = 'transferencia' WHERE id = ${id}`;
+}
+
+/**
+ * ¿Ya anotaste esa plata a mano hace poco? (gasto, compra con tarjeta, préstamo, transferencia, pago…)
+ * Devuelve cómo lo llamaste, para decírtelo. Una cuenta dividida cuenta por el total que pagaste.
+ */
+export async function manualReciente(dir: 'sale' | 'entra', monto: number, fecha: Date, minutos = 20): Promise<string | null> {
+  const fuentes = dir === 'sale'
+    ? `SELECT g.fecha, g.concepto AS texto FROM gastos g
+         WHERE g.origen <> 'auto' AND g.monto + COALESCE((SELECT SUM(p.monto) FROM prestamos p WHERE p.gasto_id = g.id), 0) = $1
+       UNION ALL SELECT fecha, concepto FROM compras_credito WHERE monto = $1 AND origen IS NULL
+       UNION ALL SELECT fecha, COALESCE(nota, 'Movimiento entre cuentas') FROM transferencias WHERE monto = $1 AND origen IS NULL
+       UNION ALL SELECT fecha, 'Préstamo a ' || persona FROM prestamos WHERE monto = $1 AND gasto_id IS NULL
+       UNION ALL SELECT pg.fecha, 'Pago a ' || dp.persona FROM pagos_deuda_persona pg JOIN deudas_personas dp ON dp.id = pg.deuda_id WHERE pg.monto = $1
+       UNION ALL SELECT a.fecha, 'Pago a la ' || d.nombre FROM abonos a JOIN deudas d ON d.id = a.deuda_id WHERE a.monto = $1
+       UNION ALL SELECT pf.fecha, f.concepto FROM pagos_fijos pf JOIN fijos f ON f.id = pf.fijo_id WHERE pf.monto = $1`
+    : `SELECT fecha, concepto AS texto FROM ingresos WHERE monto = $1 AND origen IS NULL
+       UNION ALL SELECT fecha, COALESCE(nota, 'Movimiento entre cuentas') FROM transferencias WHERE monto = $1 AND origen IS NULL
+       UNION ALL SELECT pp.fecha, p.persona || ' te devolvió' FROM pagos_prestamo pp JOIN prestamos p ON p.id = pp.prestamo_id WHERE pp.monto = $1
+       UNION ALL SELECT fecha, persona || ' te prestó' FROM deudas_personas WHERE monto = $1`;
+  const [r] = await sql().query(
+    `SELECT texto FROM (${fuentes}) m
+     WHERE fecha BETWEEN $2::timestamptz - ($3 || ' minutes')::interval AND $2::timestamptz + ($3 || ' minutes')::interval
+     ORDER BY fecha DESC LIMIT 1`,
+    [monto, fecha.toISOString(), String(minutos)],
+  );
+  return r ? String(r.texto) : null;
+}
+
+/** Un gasto que llegó solo (notificación) y que aún no confirmaste escribiéndolo. */
+export async function gastoAutoSinConfirmar(monto: number, minutos = 30): Promise<Gasto | null> {
+  const rows = await sql().query(
+    `SELECT id, fecha, concepto, monto, categoria, origen, cuenta_id FROM gastos
+     WHERE origen = 'auto' AND NOT confirmado AND monto = $1 AND fecha > now() - ($2 || ' minutes')::interval
+     ORDER BY fecha DESC LIMIT 1`,
+    [monto, String(minutos)],
+  );
+  return rows[0] ? filaGasto(rows[0]) : null;
+}
+/** Le pones tu nombre y tu categoría a un gasto que llegó solo (sin duplicarlo). */
+export async function confirmarGastoAuto(id: number, c: { concepto: string; categoria: string; cuentaId: number | null }) {
+  const [g] = await sql()`SELECT cuenta_id FROM gastos WHERE id = ${id}`;
+  if (!g) return;
+  await sql()`UPDATE gastos SET concepto = ${c.concepto}, categoria = ${c.categoria}, confirmado = true WHERE id = ${id}`;
+  // Si la notificación no dijo de qué cuenta y tú sí, ahí se descuenta
+  if (!nulo(g.cuenta_id) && c.cuentaId) await asignarCuenta('gasto', id, c.cuentaId);
+}
+
+/** Pone la fecha real (la de la notificación) si llegó tarde, por ejemplo sin señal. */
+export async function fecharMovimiento(tabla: 'gastos' | 'ingresos' | 'compras_credito' | 'transferencias', id: number, fecha: Date) {
+  if (Math.abs(Date.now() - fecha.getTime()) < 2 * 60_000) return;
+  await sql().query(`UPDATE ${tabla} SET fecha = $1 WHERE id = $2`, [fecha.toISOString(), id]);
+}
+
 export async function gastoReciente(monto: number, minutos = 20): Promise<Gasto | null> {
   const rows = await sql().query(
     `SELECT id, fecha, concepto, monto, categoria, origen, cuenta_id FROM gastos

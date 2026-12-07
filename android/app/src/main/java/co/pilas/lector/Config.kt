@@ -1,0 +1,95 @@
+package co.pilas.lector
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Lo que la app recuerda: a qué Pilas manda, su llave, las apps apagadas y lo último que pasó. */
+object Config {
+    private const val ARCHIVO = "pilas"
+    private const val MAX_HISTORIAL = 40
+    private const val MAX_VISTAS = 600
+
+    fun prefs(c: Context): SharedPreferences = c.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
+
+    fun sitio(c: Context): String = prefs(c).getString("sitio", "") ?: ""
+    fun llave(c: Context): String = prefs(c).getString("llave", "") ?: ""
+    fun conectado(c: Context): Boolean = sitio(c).isNotBlank() && llave(c).isNotBlank()
+
+    fun guardar(c: Context, sitio: String, llave: String) {
+        prefs(c).edit().putString("sitio", sitio.trimEnd('/')).putString("llave", llave).putString("error_llave", "").apply()
+    }
+
+    fun desconectar(c: Context) {
+        prefs(c).edit().remove("sitio").remove("llave").apply()
+    }
+
+    /** "pilas://conectar?u=https://…&k=pil_…" → (sitio, llave). Acepta el enlace pegado con espacios alrededor. */
+    fun leerEnlace(texto: String): Pair<String, String>? {
+        val limpio = texto.trim()
+        if (!limpio.startsWith("pilas://")) return null
+        val uri = Uri.parse(limpio)
+        val sitio = uri.getQueryParameter("u")?.trim().orEmpty()
+        val llave = uri.getQueryParameter("k")?.trim().orEmpty()
+        if (!sitio.startsWith("https://") || llave.length < 20) return null
+        return sitio to llave
+    }
+
+    /** La llave dejó de servir (la borraste en la web): se avisa en la pantalla. */
+    fun errorLlave(c: Context): String = prefs(c).getString("error_llave", "") ?: ""
+    fun marcarErrorLlave(c: Context, mensaje: String) = prefs(c).edit().putString("error_llave", mensaje).apply()
+
+    // ---------- Apps: cuáles han mandado movimientos y cuáles apagaste ----------
+
+    fun appsVistas(c: Context): Map<String, String> {
+        val o = JSONObject(prefs(c).getString("apps", "{}") ?: "{}")
+        return o.keys().asSequence().associateWith { o.optString(it) }
+    }
+
+    fun anotarApp(c: Context, paquete: String, nombre: String) {
+        val o = JSONObject(prefs(c).getString("apps", "{}") ?: "{}")
+        if (o.optString(paquete) == nombre) return
+        o.put(paquete, nombre)
+        prefs(c).edit().putString("apps", o.toString()).apply()
+    }
+
+    fun apagada(c: Context, paquete: String): Boolean = prefs(c).getStringSet("apagadas", emptySet())?.contains(paquete) == true
+
+    fun cambiarApagada(c: Context, paquete: String, apagada: Boolean) {
+        val actual = prefs(c).getStringSet("apagadas", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (apagada) actual.add(paquete) else actual.remove(paquete)
+        prefs(c).edit().putStringSet("apagadas", actual).apply()
+    }
+
+    // ---------- Notificaciones ya vistas (Android a veces muestra la misma dos veces) ----------
+
+    @Synchronized
+    fun yaVista(c: Context, id: String): Boolean {
+        val lista = JSONArray(prefs(c).getString("vistas", "[]") ?: "[]")
+        for (i in 0 until lista.length()) if (lista.optString(i) == id) return true
+        lista.put(id)
+        val recortada = JSONArray()
+        val desde = maxOf(0, lista.length() - MAX_VISTAS)
+        for (i in desde until lista.length()) recortada.put(lista.optString(i))
+        prefs(c).edit().putString("vistas", recortada.toString()).apply()
+        return false
+    }
+
+    // ---------- Historial para mostrar en la pantalla ----------
+
+    @Synchronized
+    fun anotarHistorial(c: Context, app: String, resumen: String, estado: String) {
+        val lista = JSONArray(prefs(c).getString("historial", "[]") ?: "[]")
+        val nueva = JSONArray()
+        nueva.put(JSONObject().put("fecha", System.currentTimeMillis()).put("app", app).put("resumen", resumen).put("estado", estado))
+        for (i in 0 until minOf(lista.length(), MAX_HISTORIAL - 1)) nueva.put(lista.get(i))
+        prefs(c).edit().putString("historial", nueva.toString()).apply()
+    }
+
+    fun historial(c: Context): List<JSONObject> {
+        val lista = JSONArray(prefs(c).getString("historial", "[]") ?: "[]")
+        return (0 until lista.length()).map { lista.getJSONObject(it) }
+    }
+}
