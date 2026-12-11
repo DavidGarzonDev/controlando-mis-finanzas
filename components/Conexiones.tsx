@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
 import { Bell, BellOff, Bot, Check, Copy, Download, Fingerprint, Plug, Send, Smartphone, Trash2 } from 'lucide-react';
 import { PROYECTO } from '@/lib/proyecto';
+import { EsteCelular, useApp } from './AppNativa';
 import {
   activarPush, conectarCelular, listaCelulares, quitarCelular, desactivarPush, dispositivosPush, estadoDeLaIA, estadoTelegram, reconectarTelegram, guardarNuevaLlave, listaLlaves, llavePush, opcionesNuevaLlave, probarIA, quitarLlave,
 } from '@/app/actions';
@@ -18,6 +19,9 @@ const esteDispositivo = () => {
 
 /** Conexiones y seguridad: registro automático, huella/Face ID y notificaciones de la app. */
 export function Conexiones({ avisar }: { avisar: Avisar }) {
+  // Dentro de la app de Android: el registro automático se maneja aquí mismo; la huella la pide la app
+  // al abrir, y los avisos llegan por Telegram (el navegador interno no tiene notificaciones web).
+  const { enApp, e, refrescar } = useApp();
   return (
     <section aria-labelledby="t-conexiones" className="conexiones">
       <div className="bloque-cab">
@@ -27,11 +31,11 @@ export function Conexiones({ avisar }: { avisar: Avisar }) {
         </div>
       </div>
       <div className="conexiones-grid">
-        <TarjetaCelular avisar={avisar} />
+        {enApp && e ? <EsteCelular avisar={avisar} e={e} refrescar={refrescar} /> : <TarjetaCelular avisar={avisar} />}
         <TarjetaTelegram />
         <TarjetaIA />
-        <Huella avisar={avisar} />
-        <Notificaciones avisar={avisar} />
+        {!enApp && <Huella avisar={avisar} />}
+        {!enApp && <Notificaciones avisar={avisar} />}
       </div>
     </section>
   );
@@ -255,8 +259,8 @@ function TarjetaCelular({ avisar }: { avisar: Avisar }) {
       <header className="conexion-cab">
         <span className="conexion-ico verde" aria-hidden><Smartphone size={20} /></span>
         <div>
-          <h3>Registro automático (Android)</h3>
-          <p>La app Pilas lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, SMS, correo…) y registra cada compra sola. Si llega por dos lados, cuenta una; si ya la escribiste, no la repite.</p>
+          <h3>App de Pilas para Android</h3>
+          <p>Toda tu Pilas en una app, con tu huella, y tus compras se registran solas leyendo las notificaciones de tus bancos (Nequi, Bancolombia, Nu, SMS, correo…), sin duplicar.</p>
         </div>
       </header>
       <ol className="celular-pasos">
@@ -272,12 +276,15 @@ function TarjetaCelular({ avisar }: { avisar: Avisar }) {
               <small>Toca <b>Abrir en la app</b> desde el celular. Si estás en el computador, copia el enlace y pégalo en la app. Es secreto: no lo compartas.</small>
             </span>
           ) : (
-            <button className="btn chico" disabled={pendiente} onClick={() => iniciar(async () => { setNuevo(await conectarCelular()); cargar(); })}>
-              {pendiente ? 'Creando…' : 'Conectar mi celular'}
-            </button>
+            <span>
+              <small>¿Ya tienes la app y prefieres conectarla desde aquí?</small>
+              <button className="btn chico" disabled={pendiente} onClick={() => iniciar(async () => { setNuevo(await conectarCelular()); cargar(); })}>
+                {pendiente ? 'Creando…' : 'Conectar con un enlace'}
+              </button>
+            </span>
           )}
         </li>
-        <li><small>En la app toca <b>Dar permiso</b> y activa Pilas en &quot;Acceso a notificaciones&quot;. Listo: la próxima compra llega sola a Telegram.</small></li>
+        <li><small>Ábrela, escribe la dirección de tu Pilas y entra. En el inicio toca <b>Activar</b> para que las compras se registren solas.</small></li>
       </ol>
       {lista && lista.length > 0 && (
         <ul className="conexion-lista">

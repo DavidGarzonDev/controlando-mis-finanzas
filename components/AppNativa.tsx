@@ -1,0 +1,224 @@
+'use client';
+
+import { useCallback, useEffect, useState, useTransition } from 'react';
+import { BatteryCharging, Check, Fingerprint, Settings, Smartphone, X, Zap } from 'lucide-react';
+import { conectarCelular } from '@/app/actions';
+
+/**
+ * Pilas dentro de la app de Android. La app pone window.PilasApp para que esta página active el
+ * registro automático (leer las notificaciones del banco), abra el permiso y muestre lo último que llegó.
+ */
+type AppPilas = {
+  estado(): string;
+  conectar(llave: string): boolean;
+  desconectar(): void;
+  abrirPermiso(): void;
+  abrirAjustesApp(): void;
+  abrirBateria(): void;
+  cambiarApp(paquete: string, activa: boolean): void;
+  bloqueo(activo: boolean): void;
+  pintar(): void;
+  probar(): void;
+};
+export type EstadoApp = {
+  version: string; modelo: string; conectado: boolean; errorLlave: string; permiso: boolean; pendientes: number;
+  bloqueo: boolean; bloqueoDisponible: boolean;
+  apps: { paquete: string; nombre: string; activa: boolean }[];
+  historial: { fecha: number; app: string; resumen: string; estado: string }[];
+};
+
+declare global {
+  interface Window { PilasApp?: AppPilas }
+}
+
+export const appNativa = (): AppPilas | null => (typeof window !== 'undefined' && window.PilasApp ? window.PilasApp : null);
+
+function leer(): EstadoApp | null {
+  try {
+    const app = appNativa();
+    return app ? (JSON.parse(app.estado()) as EstadoApp) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Estado del celular, que se refresca al volver de Ajustes (la app avisa con "pilas-volvio"). */
+export function useApp() {
+  const [e, setE] = useState<EstadoApp | null>(null);
+  const [enApp, setEnApp] = useState(false);
+  const refrescar = useCallback(() => setE(leer()), []);
+  useEffect(() => {
+    setEnApp(Boolean(appNativa()));
+    refrescar();
+    const al = () => refrescar();
+    window.addEventListener('pilas-volvio', al);
+    document.addEventListener('visibilitychange', al);
+    const t = setInterval(al, 8000);
+    return () => { window.removeEventListener('pilas-volvio', al); document.removeEventListener('visibilitychange', al); clearInterval(t); };
+  }, [refrescar]);
+  return { enApp, e, refrescar };
+}
+
+/** Crea la llave de este celular en tu Pilas, se la da a la app y abre el permiso si falta. */
+async function activar(e: EstadoApp): Promise<string | null> {
+  const app = appNativa();
+  if (!app) return 'Abre Pilas desde la app de Android.';
+  const r = await conectarCelular(e.modelo || 'Celular Android');
+  if (!app.conectar(r.llave)) return 'La app no aceptó la conexión. Ciérrala y ábrela otra vez.';
+  if (!e.permiso) app.abrirPermiso();
+  return null;
+}
+
+const ESTADOS: Record<string, string> = {
+  registrado: 'Registrado',
+  repetida: 'Ya había llegado por otro lado: no se duplicó',
+  ya_registrado: 'Ya lo habías anotado: no se duplicó',
+  no_es_movimiento: 'No era un movimiento',
+  ignorada: 'Ignorada (chat)',
+  limite: 'Demasiadas en una hora',
+};
+
+const hora = (ms: number) => new Date(ms).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** Tarjeta "Registro automático" cuando estás dentro de la app: activar, permiso, probar, apps y últimos avisos. */
+export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => void; e: EstadoApp; refrescar: () => void }) {
+  const [pendiente, iniciar] = useTransition();
+  const [prueba, setPrueba] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const al = (ev: Event) => {
+      const d = (ev as CustomEvent<{ ok: boolean; codigo: number; resumen: string }>).detail;
+      setPrueba(d.ok ? `✓ Funciona. Tu Pilas lo leyó así: ${d.resumen}` : d.codigo === 401 ? 'La llave ya no sirve: actívalo otra vez.' : 'No pude llegar a tu Pilas. ¿Hay internet?');
+      refrescar();
+    };
+    window.addEventListener('pilas-prueba', al);
+    return () => window.removeEventListener('pilas-prueba', al);
+  }, [refrescar]);
+
+  const activo = e.conectado && e.permiso && !e.errorLlave;
+  const app = appNativa()!;
+
+  return (
+    <article className="conexion celular">
+      <header className="conexion-cab">
+        <span className="conexion-ico verde" aria-hidden><Zap size={20} /></span>
+        <div>
+          <h3>Registro automático</h3>
+          <p>Pilas lee las notificaciones de tus bancos en este celular (Nequi, Bancolombia, Nu, SMS, correo…) y registra cada compra sola, sin duplicar.</p>
+        </div>
+      </header>
+
+      {!e.conectado || e.errorLlave ? (
+        <>
+          {e.errorLlave && <p className="error">{e.errorLlave}</p>}
+          <button className="btn primario" disabled={pendiente} onClick={() => iniciar(async () => {
+            setError((await activar(e)) ?? '');
+            refrescar();
+          })}>
+            <Zap size={16} aria-hidden /> {pendiente ? 'Activando…' : 'Activar registro automático'}
+          </button>
+          {error && <p className="error">{error}</p>}
+        </>
+      ) : !e.permiso ? (
+        <>
+          <p className="ia-estado"><b className="neg">Falta un paso:</b> darle permiso a Pilas para leer las notificaciones.</p>
+          <button className="btn primario" onClick={() => app.abrirPermiso()}><Settings size={16} aria-hidden /> Dar permiso</button>
+          <p className="nota">
+            Activa <b>Pilas</b> en la lista y vuelve. Si Android dice <i>Configuración restringida</i>:
+            {' '}<button className="enlace" onClick={() => app.abrirAjustesApp()}>abre los ajustes de la app</button>, toca ⋮ arriba a la derecha → <b>Permitir configuración restringida</b>, y vuelve a intentar.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="ia-estado"><Check size={16} aria-hidden className="pos" /> <b className="pos">Activo en este celular</b>{e.pendientes > 0 ? <> · {e.pendientes} por mandar (sin internet)</> : null}</p>
+          <button className="btn chico" onClick={() => { setPrueba('Probando…'); app.probar(); }}>Probar</button>
+          {prueba && <p className="nota">{prueba}</p>}
+        </>
+      )}
+
+      {e.apps.length > 0 && (
+        <details className="celular-apps">
+          <summary>Apps que mandan movimientos ({e.apps.filter((a) => a.activa).length})</summary>
+          <ul className="conexion-lista">
+            {e.apps.map((a) => (
+              <li key={a.paquete}>
+                <span><b>{a.nombre}</b><small>{a.activa ? 'Se registra' : 'Apagada'}</small></span>
+                <label className="interruptor mini">
+                  <input type="checkbox" defaultChecked={a.activa} onChange={(ev) => { app.cambiarApp(a.paquete, ev.currentTarget.checked); refrescar(); }} aria-label={`Leer ${a.nombre}`} />
+                </label>
+              </li>
+            ))}
+          </ul>
+          <p className="sub">Apaga las que no sean de tus bancos.</p>
+        </details>
+      )}
+
+      {e.historial.length > 0 && (
+        <details className="celular-apps">
+          <summary>Últimos avisos</summary>
+          <ul className="conexion-lista">
+            {e.historial.map((h, i) => (
+              <li key={i}>
+                <span>
+                  <b>{h.resumen || h.app}</b>
+                  <small>{hora(h.fecha)} · {h.app} · {ESTADOS[h.estado] ?? h.estado}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <div className="celular-extra">
+        {e.bloqueoDisponible && (
+          <label className="interruptor">
+            <input type="checkbox" defaultChecked={e.bloqueo} onChange={(ev) => { app.bloqueo(ev.currentTarget.checked); avisar(ev.currentTarget.checked ? 'Pilas pedirá tu huella al abrir' : 'Pilas ya no pedirá la huella'); }} />
+            <span><b><Fingerprint size={15} aria-hidden /> Pedir huella al abrir Pilas</b><small>Con tu huella, rostro o el PIN del celular.</small></span>
+          </label>
+        )}
+        {activo && (
+          <button className="enlace" onClick={() => app.abrirBateria()}><BatteryCharging size={14} aria-hidden /> Si deja de registrar, quita la optimización de batería</button>
+        )}
+        {e.conectado && (
+          <button className="enlace neg" onClick={async () => { app.desconectar(); refrescar(); avisar('Registro automático apagado en este celular'); }}>
+            <X size={14} aria-hidden /> Apagar el registro automático
+          </button>
+        )}
+        <small className="sub">Pilas para Android {e.version} · {e.modelo}</small>
+      </div>
+    </article>
+  );
+}
+
+/** En el inicio, dentro de la app: una sola invitación a activar el registro automático. */
+export function InvitacionRegistro({ avisar }: { avisar: (m: string) => void }) {
+  const { enApp, e, refrescar } = useApp();
+  const [oculta, setOculta] = useState(true);
+  const [pendiente, iniciar] = useTransition();
+  useEffect(() => {
+    try { setOculta(localStorage.getItem('invitacion-registro') === 'no'); } catch { setOculta(false); }
+  }, []);
+  if (!enApp || !e || oculta || (e.conectado && e.permiso && !e.errorLlave)) return null;
+  const faltaPermiso = e.conectado && !e.permiso && !e.errorLlave;
+  return (
+    <aside className="invitacion-registro" aria-label="Registro automático">
+      <span className="conexion-ico verde" aria-hidden><Smartphone size={20} /></span>
+      <div>
+        <b>{faltaPermiso ? 'Falta un paso para registrar solo' : 'Que tus compras se registren solas'}</b>
+        <p>{faltaPermiso ? 'Dale permiso a Pilas para leer las notificaciones del banco.' : 'Pilas lee las notificaciones de tus bancos y anota cada compra, sin duplicar.'}</p>
+        <div className="invitacion-botones">
+          <button className="btn chico primario" disabled={pendiente} onClick={() => iniciar(async () => {
+            if (faltaPermiso) appNativa()?.abrirPermiso();
+            else {
+              const err = await activar(e);
+              if (err) avisar(err);
+            }
+            refrescar();
+          })}>{pendiente ? 'Activando…' : faltaPermiso ? 'Dar permiso' : 'Activar'}</button>
+          <button className="btn chico" onClick={() => { try { localStorage.setItem('invitacion-registro', 'no'); } catch {} setOculta(true); }}>Ahora no</button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+

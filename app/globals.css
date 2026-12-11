@@ -2821,4 +2821,17 @@ a.entrar-btn { text-decoration: none; }
 .celular-pasos li small { display: block; color: var(--tinta-2); margin-top: 4px; }
 .celular-enlace { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .celular-enlace small { flex-basis: 100%; }
-.conexion-ico.verde { background: var(--verde-suave, color-mix(in oklab, #16a34a 14%, transparent)); color: var(--verde, #15803d); }
+.conexion-ico.verde { background: var(--verde-suave); color: var(--verde); }
+
+/* Dentro de la app de Android */
+.invitacion-registro { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 14px; border-radius: 18px;
+  background: var(--papel); border: 1px solid color-mix(in oklab, var(--verde) 35%, transparent); }
+.invitacion-registro p { margin: 2px 0 8px; color: var(--tinta-2); font-size: 0.9rem; }
+.invitacion-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+.celular-apps { margin-top: 8px; }
+.celular-apps summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.celular-extra { display: grid; gap: 8px; margin-top: 10px; justify-items: start; }
+.celular-extra .enlace { display: inline-flex; gap: 6px; align-items: center; }
+.interruptor.mini { padding: 0; }
+.celular-extra .enlace { text-align: left; }
+.celular-extra .enlace.neg { color: var(--rojo); }

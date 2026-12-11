@@ -360,11 +360,12 @@ async function origen() {
  * Conectar la app Pilas para Android: crea una llave solo para ese celular (se guarda solo su huella)
  * y arma el enlace pilas://conectar que abre la app ya configurada.
  */
-export async function conectarCelular(): Promise<{ enlace: string; llave: string; sitio: string }> {
+export async function conectarCelular(nombreCelular?: string): Promise<{ enlace: string; llave: string; sitio: string }> {
   await listo();
   const { aleatorio, huella } = await import('@/lib/sesion');
   const llave = `pil_${aleatorio(24)}`;
-  const nombre = `Celular · ${new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short' })}`;
+  const dia = new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short' });
+  const nombre = `${String(nombreCelular ?? '').replace(/[^\p{L}\d .\-]/gu, '').trim().slice(0, 30) || 'Celular'} · ${dia}`;
   await db.crearCelular(await huella(`cel:${llave}`), nombre);
   const sitio = await origen();
   return { enlace: `pilas://conectar?u=${encodeURIComponent(sitio)}&k=${encodeURIComponent(llave)}`, llave, sitio };

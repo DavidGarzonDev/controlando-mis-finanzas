@@ -22,9 +22,30 @@ object Config {
         prefs(c).edit().putString("sitio", sitio.trimEnd('/')).putString("llave", llave).putString("error_llave", "").apply()
     }
 
-    fun desconectar(c: Context) {
-        prefs(c).edit().remove("sitio").remove("llave").apply()
+    /** Olvida la llave del registro automático (y, si no es soloLlave, también la dirección de tu Pilas). */
+    fun desconectar(c: Context, soloLlave: Boolean = false) {
+        val e = prefs(c).edit().remove("llave").putString("error_llave", "")
+        if (!soloLlave) e.remove("sitio")
+        e.apply()
     }
+
+    fun tieneSitio(c: Context): Boolean = sitio(c).startsWith("https://")
+    fun guardarSitio(c: Context, sitio: String) = prefs(c).edit().putString("sitio", sitio.trimEnd('/')).apply()
+
+    /** "tu-pilas.vercel.app", "https://tu-pilas.vercel.app/entrar" → "https://tu-pilas.vercel.app" */
+    fun normalizarSitio(texto: String): String? {
+        val t = texto.trim().removeSuffix("/")
+        if (t.isEmpty()) return null
+        val conEsquema = if (t.startsWith("http://") || t.startsWith("https://")) t.replaceFirst("http://", "https://") else "https://$t"
+        val uri = Uri.parse(conEsquema)
+        val host = uri.host ?: return null
+        if (!host.contains('.') || host.contains(' ')) return null
+        return "https://$host" + (if (uri.port > 0) ":${uri.port}" else "")
+    }
+
+    // ---------- Bloqueo con huella al abrir la app ----------
+    fun bloqueo(c: Context): Boolean = prefs(c).getBoolean("bloqueo", true)
+    fun cambiarBloqueo(c: Context, activo: Boolean) = prefs(c).edit().putBoolean("bloqueo", activo).apply()
 
     /** "pilas://conectar?u=https://…&k=pil_…" → (sitio, llave). Acepta el enlace pegado con espacios alrededor. */
     fun leerEnlace(texto: String): Pair<String, String>? {

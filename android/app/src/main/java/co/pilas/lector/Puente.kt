@@ -1,0 +1,120 @@
+package co.pilas.lector
+
+import android.app.KeyguardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Lo que la página de Pilas (abierta dentro de la app) puede pedirle al celular, como window.PilasApp:
+ * ver si el registro automático está activo, activarlo con la llave que crea la web, abrir el permiso,
+ * apagar una app, probar, y el bloqueo con huella. Solo responde si la página es TU Pilas.
+ */
+class Puente(private val act: MainActivity) {
+
+    private fun permitido() = act.paginaPropia
+
+    @JavascriptInterface
+    fun estado(): String {
+        if (!permitido()) return "{}"
+        val c: Context = act
+        val apps = JSONArray()
+        Config.appsVistas(c).entries.sortedBy { it.value.lowercase() }.forEach { (paquete, nombre) ->
+            apps.put(JSONObject().put("paquete", paquete).put("nombre", nombre).put("activa", !Config.apagada(c, paquete)))
+        }
+        val historial = JSONArray()
+        Config.historial(c).take(8).forEach { historial.put(it) }
+        return JSONObject()
+            .put("version", act.version())
+            .put("modelo", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim())
+            .put("conectado", Config.conectado(c))
+            .put("errorLlave", Config.errorLlave(c))
+            .put("permiso", permisoActivo(c))
+            .put("pendientes", Envio.pendientes(c))
+            .put("bloqueo", Config.bloqueo(c))
+            .put("bloqueoDisponible", bloqueoDisponible(c))
+            .put("apps", apps)
+            .put("historial", historial)
+            .toString()
+    }
+
+    /** La web creó una llave para este celular: desde ahora las notificaciones de plata van a tu Pilas. */
+    @JavascriptInterface
+    fun conectar(llave: String): Boolean {
+        if (!permitido() || llave.length < 20) return false
+        Config.guardar(act, Config.sitio(act), llave)
+        Envio.enviarPendientes(act)
+        return true
+    }
+
+    @JavascriptInterface
+    fun desconectar() {
+        if (permitido()) Config.desconectar(act, soloLlave = true)
+    }
+
+    @JavascriptInterface
+    fun abrirPermiso() {
+        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    }
+
+    @JavascriptInterface
+    fun abrirAjustesApp() {
+        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}"))) }
+    }
+
+    @JavascriptInterface
+    fun abrirBateria() {
+        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+    }
+
+    @JavascriptInterface
+    fun cambiarApp(paquete: String, activa: Boolean) {
+        if (permitido()) Config.cambiarApagada(act, paquete, !activa)
+    }
+
+    @JavascriptInterface
+    fun bloqueo(activo: Boolean) {
+        if (permitido()) Config.cambiarBloqueo(act, activo)
+    }
+
+    /** La web cambió de tema (claro/oscuro): la barra de arriba toma el color nuevo. */
+    @JavascriptInterface
+    fun pintar() {
+        act.runOnUiThread { act.pintarBarras() }
+    }
+
+    /** Manda una compra de mentiras (no se guarda) y le cuenta a la página cómo la leyó tu Pilas. */
+    @JavascriptInterface
+    fun probar() {
+        if (!permitido()) return
+        Thread {
+            val r = try {
+                Envio.post(act, JSONObject().put("texto", "Pagaste \$1.000 en PRUEBA PILAS").put("app", "Prueba").put("prueba", true))
+            } catch (_: Exception) { null }
+            val detalle = JSONObject()
+                .put("ok", r != null && r.codigo in 200..299)
+                .put("codigo", r?.codigo ?: 0)
+                .put("resumen", r?.json?.optString("resumen").orEmpty())
+            if (r?.codigo == 401) Config.marcarErrorLlave(act, "Esa llave ya no existe. Activa el registro otra vez.")
+            act.avisarPagina("pilas-prueba", detalle)
+        }.start()
+    }
+
+    companion object {
+        fun permisoActivo(c: Context): Boolean {
+            val activos = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners").orEmpty()
+            val yo = ComponentName(c, LectorService::class.java).flattenToString()
+            return activos.split(":").any { it == yo }
+        }
+
+        /** Bloqueo con huella/rostro/PIN: Android 11+ con el celular protegido. */
+        fun bloqueoDisponible(c: Context): Boolean =
+            Build.VERSION.SDK_INT >= 30 && (c.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true)
+    }
+}

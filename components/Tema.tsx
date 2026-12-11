@@ -35,6 +35,8 @@ export function BotonTema({ avisar }: { avisar: (m: string) => void }) {
       /* sin almacenamiento: el tema dura hasta recargar */
     }
     avisar(`Tema: ${NOMBRE[nuevo]}`);
+    // En la app de Android, las barras del celular toman el color nuevo
+    setTimeout(() => (window as Window & { PilasApp?: { pintar(): void } }).PilasApp?.pintar(), 450);
   }
 
   const Icono = ICONO[tema];

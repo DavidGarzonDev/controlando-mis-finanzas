@@ -103,13 +103,13 @@ Solo tu chat puede registrar gastos. Si alguien más encuentra el bot, no puede 
 
 ## Paso 7 — Registro automático desde el celular (Android, opcional)
 
-Si te da pereza escribir cada gasto, la app **Pilas para Android** lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, Davivienda… o sus SMS y correos) y registra cada compra sola. Te llega la tarjeta a Telegram para corregir la categoría si hace falta.
+La app **Pilas para Android** es tu Pilas completa en el celular (con tu huella) y, si quieres, lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, Davivienda… o sus SMS y correos) y registra cada compra sola. Te llega la tarjeta a Telegram para corregir la categoría si hace falta. Reemplaza la versión instalada desde el navegador.
 
 1. En Pilas: **Plan → Conexiones → Registro automático → Descargar la app** e instálala.
    Si **Play Protect** la bloquea (pasa con las apps fuera de la Play Store que leen notificaciones): Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo**.
-2. **Conectar mi celular** → **Abrir en la app Pilas** (desde el celular).
-3. En la app: **Dar permiso** y activa Pilas en *Acceso a notificaciones*. Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**.
-4. **Enviar prueba**. Listo.
+2. Ábrela, escribe la dirección de tu Pilas y entra (clave + código de Telegram).
+3. En el inicio toca **Activar** y activa Pilas en *Acceso a notificaciones*. Si Android dice *Configuración restringida*: en la tarjeta toca **abre los ajustes de la app** → ⋮ → **Permitir configuración restringida**.
+4. En *Plan → Conexiones → Registro automático* toca **Probar**. Listo.
 
 **No duplica:**
 - La misma compra que llega por la app del banco, el SMS y el correo cuenta **una** vez.

@@ -22,6 +22,7 @@ import { Contador } from './animacion';
 import { BotonPrivado, BotonTema } from './Tema';
 import { Modal, type Editor } from './Modal';
 import { Paleta } from './Paleta';
+import { InvitacionRegistro } from './AppNativa';
 import { Sincronizar } from './Sincronizar';
 import { PROYECTO } from '@/lib/proyecto';
 import { confeti } from './Celebrar';
@@ -299,6 +300,7 @@ function Resumen({ resumen: r, gastos, deudas, porDia, historial, consejos, mes,
 
   return (
     <div className="resumen">
+      {r.esActual && <InvitacionRegistro avisar={avisar} />}
       {r.esActual ? (
         <Bento r={r} porDia={porDia} historial={historial} patrimonio={patrimonio} limite={limiteRacha} teDeben={prestamos.reduce((s, x) => s + x.pendiente, 0)} abrir={abrir} ir={ir} />
       ) : (

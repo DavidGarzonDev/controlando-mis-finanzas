@@ -1,6 +1,10 @@
 # Pilas para Android
 
-App mínima que lee las notificaciones de plata de tu celular (app del banco, SMS o correo) y se las manda a **tu** Pilas, que las registra solas sin duplicar.
+**Tu Pilas completa en una app** (resumen, movimientos, billetera, plan), protegida con tu huella, que además lee las notificaciones de plata del celular (app del banco, SMS o correo) y las registra solas sin duplicar.
+
+- La primera vez pide la dirección de tu Pilas (la misma que abres en el navegador) y entras con tu clave + código de Telegram. Marca *Recordar este dispositivo*.
+- El registro automático se activa desde adentro: en el inicio sale **Activar**, o en *Plan → Conexiones → Registro automático*.
+- Como todo vive en tu Pilas, las mejoras llegan solas: la app casi nunca necesita actualizarse.
 
 - Hecha en Kotlin, **sin librerías de terceros**: solo lo que trae Android.
 - Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…).
@@ -11,8 +15,8 @@ App mínima que lee las notificaciones de plata de tu celular (app del banco, SM
 
 1. En Pilas (web): **Plan → Conexiones → Registro automático → Descargar la app**. Abre el archivo y acepta instalar.
    Si **Play Protect** dice *"Se bloqueó la app para proteger tu dispositivo"*: Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo** enseguida.
-2. **Conectar mi celular** → **Abrir en la app Pilas**.
-3. En la app: **Dar permiso** y activa Pilas en "Acceso a notificaciones".
+2. Abre la app, escribe la dirección de tu Pilas y entra.
+3. En el inicio toca **Activar** y luego activa Pilas en "Acceso a notificaciones".
    Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**, y vuelve a intentar.
 4. **Enviar prueba** para ver que tu Pilas responde.
 
