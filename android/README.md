@@ -10,6 +10,7 @@ App mínima que lee las notificaciones de plata de tu celular (app del banco, SM
 ## Instalar
 
 1. En Pilas (web): **Plan → Conexiones → Registro automático → Descargar la app**. Abre el archivo y acepta instalar.
+   Si **Play Protect** dice *"Se bloqueó la app para proteger tu dispositivo"*: Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo** enseguida.
 2. **Conectar mi celular** → **Abrir en la app Pilas**.
 3. En la app: **Dar permiso** y activa Pilas en "Acceso a notificaciones".
    Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**, y vuelve a intentar.

@@ -260,7 +260,7 @@ function TarjetaCelular({ avisar }: { avisar: Avisar }) {
         </div>
       </header>
       <ol className="celular-pasos">
-        <li><a className="btn chico" href={apk}><Download size={15} aria-hidden /> Descargar la app</a> <small>Ábrela y acepta instalar (Android te pide permiso la primera vez).</small></li>
+        <li><a className="btn chico" href={apk}><Download size={15} aria-hidden /> Descargar la app</a> <small>Ábrela y acepta instalar. Si Play Protect la bloquea: Play Store → tu foto → Play Protect → ⚙️ → apaga &quot;Analizar apps&quot;, instálala desde Descargas y vuelve a activarlo.</small></li>
         <li>
           {nuevo ? (
             <span className="celular-enlace">

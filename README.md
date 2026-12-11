@@ -106,6 +106,7 @@ Solo tu chat puede registrar gastos. Si alguien más encuentra el bot, no puede 
 Si te da pereza escribir cada gasto, la app **Pilas para Android** lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, Davivienda… o sus SMS y correos) y registra cada compra sola. Te llega la tarjeta a Telegram para corregir la categoría si hace falta.
 
 1. En Pilas: **Plan → Conexiones → Registro automático → Descargar la app** e instálala.
+   Si **Play Protect** la bloquea (pasa con las apps fuera de la Play Store que leen notificaciones): Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo**.
 2. **Conectar mi celular** → **Abrir en la app Pilas** (desde el celular).
 3. En la app: **Dar permiso** y activa Pilas en *Acceso a notificaciones*. Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**.
 4. **Enviar prueba**. Listo.
