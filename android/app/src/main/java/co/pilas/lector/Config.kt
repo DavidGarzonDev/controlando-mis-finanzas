@@ -43,6 +43,16 @@ object Config {
         return "https://$host" + (if (uri.port > 0) ":${uri.port}" else "")
     }
 
+    // ---------- ¿Android le está pasando notificaciones al lector? (solo cuentas y horas, nunca el texto) ----------
+    fun marcarLector(c: Context) = prefs(c).edit().putLong("lector_conectado", System.currentTimeMillis()).apply()
+    fun lectorConectado(c: Context): Long = prefs(c).getLong("lector_conectado", 0)
+    fun contarNotificacion(c: Context) {
+        val p = prefs(c)
+        p.edit().putLong("ultima_notificacion", System.currentTimeMillis()).putLong("notificaciones_vistas", p.getLong("notificaciones_vistas", 0) + 1).apply()
+    }
+    fun ultimaNotificacion(c: Context): Long = prefs(c).getLong("ultima_notificacion", 0)
+    fun notificacionesVistas(c: Context): Long = prefs(c).getLong("notificaciones_vistas", 0)
+
     // ---------- Bloqueo con huella al abrir la app ----------
     fun bloqueo(c: Context): Boolean = prefs(c).getBoolean("bloqueo", true)
     fun cambiarBloqueo(c: Context, activo: Boolean) = prefs(c).edit().putBoolean("bloqueo", activo).apply()

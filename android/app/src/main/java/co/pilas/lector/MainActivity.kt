@@ -89,6 +89,9 @@ class MainActivity : Activity() {
         avisarPagina("pilas-volvio", JSONObject())
         pedirHuellaSiToca()
         Envio.enviarPendientes(this)
+        if (LectorService.activo == null && Puente.permisoActivo(this)) {
+            try { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, LectorService::class.java)) } catch (_: Exception) {}
+        }
     }
 
     override fun onPause() {

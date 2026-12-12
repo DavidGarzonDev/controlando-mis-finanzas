@@ -4,6 +4,8 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.service.notification.NotificationListenerService
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -37,6 +39,11 @@ class Puente(private val act: MainActivity) {
             .put("errorLlave", Config.errorLlave(c))
             .put("permiso", permisoActivo(c))
             .put("pendientes", Envio.pendientes(c))
+            .put("escuchando", LectorService.activo != null)
+            .put("vistas", Config.notificacionesVistas(c))
+            .put("ultimaVista", Config.ultimaNotificacion(c))
+            .put("lectorDesde", Config.lectorConectado(c))
+            .put("fabricante", Build.MANUFACTURER.lowercase())
             .put("bloqueo", Config.bloqueo(c))
             .put("bloqueoDisponible", bloqueoDisponible(c))
             .put("apps", apps)
@@ -76,6 +83,46 @@ class Puente(private val act: MainActivity) {
     @JavascriptInterface
     fun cambiarApp(paquete: String, activa: Boolean) {
         if (permitido()) Config.cambiarApagada(act, paquete, !activa)
+    }
+
+    /** Lee las notificaciones que ya están en la barra. -1 si Android no tiene conectado el lector. */
+    @JavascriptInterface
+    fun leerActuales(): Int {
+        if (!permitido()) return -1
+        return LectorService.activo?.leerActivas() ?: -1
+    }
+
+    /** Pide a Android que vuelva a conectar el lector (apaga y prende el servicio). */
+    @JavascriptInterface
+    fun reiniciarLector() {
+        if (!permitido()) return
+        val pm = act.packageManager
+        val comp = ComponentName(act, LectorService::class.java)
+        try {
+            pm.setComponentEnabledSetting(comp, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            pm.setComponentEnabledSetting(comp, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            NotificationListenerService.requestRebind(comp)
+        } catch (_: Exception) {}
+    }
+
+    /** Xiaomi, Redmi, POCO, Huawei, Oppo, Vivo…: "Inicio automático", sin el cual el sistema no le pasa notificaciones. */
+    @JavascriptInterface
+    fun abrirInicioAutomatico() {
+        if (!permitido()) return
+        val candidatos = listOf(
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+        )
+        act.runOnUiThread {
+            for (c in candidatos) {
+                try { act.startActivity(Intent().setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@runOnUiThread } catch (_: Exception) {}
+            }
+            act.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}")))
+        }
     }
 
     @JavascriptInterface

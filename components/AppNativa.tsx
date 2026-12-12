@@ -19,10 +19,15 @@ type AppPilas = {
   bloqueo(activo: boolean): void;
   pintar(): void;
   probar(): void;
+  leerActuales?(): number;
+  reiniciarLector?(): void;
+  abrirInicioAutomatico?(): void;
 };
 export type EstadoApp = {
   version: string; modelo: string; conectado: boolean; errorLlave: string; permiso: boolean; pendientes: number;
   bloqueo: boolean; bloqueoDisponible: boolean;
+  /** Android tiene conectado el lector (le está pasando las notificaciones). Ausente en versiones viejas de la app. */
+  escuchando?: boolean; vistas?: number; ultimaVista?: number; fabricante?: string;
   apps: { paquete: string; nombre: string; activa: boolean }[];
   historial: { fecha: number; app: string; resumen: string; estado: string }[];
 };
@@ -78,6 +83,12 @@ const ESTADOS: Record<string, string> = {
   limite: 'Demasiadas en una hora',
 };
 
+const hace = (ms: number) => {
+  const min = Math.round((Date.now() - ms) / 60_000);
+  return min < 1 ? 'hace un momento' : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
+};
+const CAPAS = /xiaomi|redmi|poco|huawei|honor|oppo|realme|oneplus|vivo|iqoo|samsung/;
+
 const hora = (ms: number) => new Date(ms).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Tarjeta "Registro automático" cuando estás dentro de la app: activar, permiso, probar, apps y últimos avisos. */
@@ -131,7 +142,29 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
       ) : (
         <>
           <p className="ia-estado"><Check size={16} aria-hidden className="pos" /> <b className="pos">Activo en este celular</b>{e.pendientes > 0 ? <> · {e.pendientes} por mandar (sin internet)</> : null}</p>
-          <button className="btn chico" onClick={() => { setPrueba('Probando…'); app.probar(); }}>Probar</button>
+          {e.escuchando === false ? (
+            <div className="aviso-lector">
+              <b>Android todavía no le está pasando las notificaciones a Pilas.</b>
+              <p>{CAPAS.test(e.fabricante ?? '') ? 'En tu celular pasa casi siempre por el ahorro de batería. Haz esto y vuelve aquí:' : 'Haz esto y vuelve aquí:'}</p>
+              <ol>
+                {app.abrirInicioAutomatico && <li><button className="enlace" onClick={() => app.abrirInicioAutomatico!()}>Activa el inicio automático de Pilas</button></li>}
+                <li><button className="enlace" onClick={() => app.abrirAjustesApp()}>En los ajustes de Pilas → Ahorro de batería → Sin restricciones</button></li>
+                {app.reiniciarLector && <li><button className="enlace" onClick={() => { app.reiniciarLector!(); setTimeout(refrescar, 2500); avisar('Reiniciando el lector…'); }}>Reiniciar el lector</button></li>}
+              </ol>
+            </div>
+          ) : e.escuchando ? (
+            <p className="nota">Escuchando: ha visto {e.vistas ?? 0} {e.vistas === 1 ? 'notificación' : 'notificaciones'}{e.ultimaVista ? `, la última ${hace(e.ultimaVista)}` : ''}. Solo las de plata salen del celular.</p>
+          ) : null}
+          <div className="invitacion-botones">
+            <button className="btn chico" onClick={() => { setPrueba('Probando…'); app.probar(); }}>Probar</button>
+            {app.leerActuales && (
+              <button className="btn chico" onClick={() => {
+                const n = app.leerActuales!();
+                avisar(n < 0 ? 'Android aún no conectó el lector: sigue los pasos de arriba' : n ? `Encontré ${n} ${n === 1 ? 'notificación' : 'notificaciones'} de plata: van para tu Pilas` : 'No hay notificaciones de plata en la barra');
+                setTimeout(refrescar, 2500);
+              }}>Leer las que están en la barra</button>
+            )}
+          </div>
           {prueba && <p className="nota">{prueba}</p>}
         </>
       )}

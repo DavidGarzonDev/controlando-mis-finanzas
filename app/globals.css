@@ -2835,3 +2835,7 @@ a.entrar-btn { text-decoration: none; }
 .interruptor.mini { padding: 0; }
 .celular-extra .enlace { text-align: left; }
 .celular-extra .enlace.neg { color: var(--rojo); }
+.aviso-lector { padding: 12px 14px; border-radius: 14px; background: var(--ambar-suave); margin: 4px 0 8px; }
+.aviso-lector p { margin: 4px 0; color: var(--tinta-2); font-size: 0.9rem; }
+.aviso-lector ol { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.aviso-lector .enlace { text-align: left; }
