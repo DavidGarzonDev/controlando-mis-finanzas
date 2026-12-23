@@ -10,14 +10,19 @@ export const dynamic = 'force-dynamic';
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   await asegurarEsquema();
-  await exigirSesionPagina();
   const mes = db.mesValido((await searchParams).mes);
   const esActual = mes === mesClave();
-  if (esActual) await db.registrarPatrimonio().catch(() => {});
+  // La foto de hoy del patrimonio se guarda antes de leer la curva, pero sin hacer esperar a lo demás
+  const patrimonioAlDia = (esActual ? db.registrarPatrimonio().catch(() => {}) : Promise.resolve()).then(() => db.historialPatrimonio(180));
 
-  const [categoriasPropias, prestamos, debes] = await Promise.all([db.categoriasPropias(), db.prestamos(), db.deudasPersonas()]);
-  const [resumen, gastos, ingresos, deudas, fijos, porDia, historial, movCredito, cuentas, metas, transferencias, hormiga, suscripciones, patrimonio, meses, retos] =
+  // Todo va en una sola tanda: lo que tarda la página es la consulta más lenta, no la suma de todas.
+  // La sesión se revisa a la vez; si no hay, se redirige sin mostrar nada (el middleware ya frenó a quien no trae cookie firmada).
+  const [, categoriasPropias, prestamos, debes, resumen, gastos, ingresos, deudas, fijos, porDia, historial, movCredito, cuentas, metas, transferencias, hormiga, suscripciones, patrimonio, meses, retos] =
     await Promise.all([
+      exigirSesionPagina(),
+      db.categoriasPropias(),
+      db.prestamos(),
+      db.deudasPersonas(),
       db.resumen(mes),
       db.gastosDelMes(mes),
       db.ingresosDelMes(mes),
@@ -31,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       db.transferenciasDelMes(mes),
       db.gastosHormiga(mes),
       db.suscripciones(),
-      db.historialPatrimonio(180),
+      patrimonioAlDia,
       db.mesesConDatos(),
       cargarRetos(),
     ]);

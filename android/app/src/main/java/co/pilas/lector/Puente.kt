@@ -153,7 +153,7 @@ class Puente(private val act: MainActivity) {
     @JavascriptInterface
     fun instalarActualizacion(): Boolean {
         if (!permitido()) return false
-        return Actualizador.instalar(act.applicationContext)
+        return Actualizador.instalar(act.applicationContext, pedida = true)
     }
 
     @JavascriptInterface

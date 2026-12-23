@@ -50,6 +50,9 @@ export async function POST(req: Request) {
     prueba: b.prueba === true,
   });
 
+  // Demasiadas en una hora: el celular la guarda y la manda más tarde
+  if (!r.ok && r.motivo === 'limite') return Response.json({ ok: false, estado: 'limite', error: 'Demasiadas en una hora: se reintenta sola' }, { status: 429 });
+
   if (r.ok && !r.prueba) {
     const chat = await chatDueno();
     if (chat && r.respuesta) {

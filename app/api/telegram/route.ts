@@ -1,6 +1,9 @@
+import { after } from 'next/server';
 import { manejarMensaje, procesarBoton, type Respuesta } from '@/lib/bot';
 import { leerMedio } from '@/lib/ia';
+import * as db from '@/lib/datos';
 import { chatDueno, reclamarConCodigo } from '@/lib/dueno';
+import { asegurarEsquema } from '@/lib/esquema';
 import { enviarResumenSemanal } from '@/lib/semanal';
 import { asegurarComandos, asegurarWebhookConBotones, descargarArchivo, editarMensaje, enviarConMenu, enviarMensaje, esc, responderBoton } from '@/lib/telegram';
 
@@ -57,11 +60,31 @@ export async function POST(req: Request) {
     return ok();
   }
 
-  // Para que lleguen los toques de los botones (se corrige solo, una vez).
-  await asegurarWebhookConBotones();
-  await asegurarComandos();
-  const dueno = await chatDueno();
+  await asegurarEsquema();
+  // Una sola vez por arranque: que lleguen los toques de los botones y la lista de comandos. No hacen esperar tu mensaje.
+  after(() => Promise.all([asegurarWebhookConBotones(), asegurarComandos()]));
 
+  // Telegram reintenta si la respuesta demora (por ejemplo, con el servidor dormido): el mismo mensaje no se registra dos veces.
+  const idUpdate = Number.isInteger(update?.update_id) ? `u:${update.update_id}` : null;
+  const [dueno, turno] = await Promise.all([chatDueno(), idUpdate ? db.tomarMensaje(idUpdate) : ('nuevo' as const)]);
+  if (turno === 'listo') return ok();
+  if (turno === 'espera') return new Response('En proceso', { status: 503 }); // Telegram vuelve a intentar en un momento
+  const res = await atender(update, dueno);
+  if (idUpdate) after(() => db.terminarMensaje(idUpdate));
+  return res;
+}
+
+/** El botón de "Deshacer" dice qué creó la respuesta: sirve para corregirlo si editas el mensaje. */
+function refDeRespuesta(r: Respuesta): string | null {
+  if (typeof r === 'string') return null;
+  for (const b of r.botones.flat()) {
+    const m = b.dato.match(/^(d:g|d:i|dp|dd|dpp):(\d+)$/);
+    if (m) return `${{ 'd:g': 'gasto', 'd:i': 'ingreso', dp: 'prestamo', dd: 'deuda_persona', dpp: 'pago_persona' }[m[1]]}:${m[2]}`;
+  }
+  return null;
+}
+
+async function atender(update: any, dueno: string | null): Promise<Response> {
   // Tocaron un botón (ej. "¿De dónde salió?" → Nu)
   const toque = update?.callback_query;
   if (toque) {
@@ -103,7 +126,29 @@ export async function POST(req: Request) {
     return ok();
   }
 
+  // Corregiste un mensaje que ya había registrado: se deshace lo de antes y se anota lo nuevo (no quedan los dos)
+  const idMensaje = `m:${msg.message_id}`;
+  let corregido = '';
+  if (update.edited_message) {
+    const ref = await db.refDeMensaje(idMensaje);
+    if (ref === null || ref === 'varios') {
+      // De antes de esta función, o una nota de voz con varios gastos: no se sabe qué deshacer
+      if (/\d/.test(msg.text ?? '')) await enviarMensaje(chatId, 'Vi que editaste ese mensaje. Para no duplicarlo no registré nada: si quedó mal, escribe <code>deshacer</code> y mándame el correcto.');
+      return ok();
+    }
+    if (ref !== 'nada') {
+      const [tipo, id] = ref.split(':');
+      if (!(await db.deshacerAccion(tipo as db.TipoAccion, Number(id)))) {
+        // Ya lo habías borrado o convertido (en préstamo, en pago de un fijo…): no se adivina
+        await enviarMensaje(chatId, 'Vi que editaste ese mensaje, pero lo que había anotado ya lo cambiaste. Si quieres que registre este, mándamelo como mensaje nuevo.');
+        return ok();
+      }
+      corregido = '✏️ <i>Corregí el que habías escrito antes.</i>';
+    }
+  }
+
   try {
+    const inicio = Date.now();
     const entrada = await textoDelMensaje(msg);
     if (!entrada) return ok();
     if ('error' in entrada) {
@@ -114,14 +159,25 @@ export async function POST(req: Request) {
     const partes = entrada.leido ? entrada.texto.split(/\s*;\s*/).filter(Boolean).slice(0, 5) : [entrada.texto];
     const respuestas: Respuesta[] = [];
     for (const p of partes) respuestas.push(await manejarMensaje(p));
+    // Qué creó este mensaje, por si después lo editas
+    after(async () => {
+      let ref = partes.length > 1 ? 'varios' : refDeRespuesta(respuestas[0]);
+      if (!ref && /\d/.test(partes[0]) && !partes[0].startsWith('/')) {
+        // Respuestas sin botón (transferencias, compras con tarjeta…): lo último registrado, si fue en este mensaje
+        const pasaron = Date.now() - inicio;
+        const a = await db.ultimaAccion();
+        if (a && a.tipo !== 'fijo' && a.haceMs <= pasaron + 300) ref = `${a.tipo}:${a.id}`;
+      }
+      await db.guardarRefMensaje(idMensaje, ref ?? 'nada');
+    });
     // Las respuestas con botones van en su propio mensaje (cada una con sus botones).
     const simples = respuestas.filter((r): r is string => typeof r === 'string');
     const conBotones = respuestas.filter((r): r is Exclude<Respuesta, string> => typeof r !== 'string');
-    if (entrada.leido || simples.length) await enviarMensaje(chatId, [entrada.leido, ...simples].filter(Boolean).join('\n\n'));
+    if (entrada.leido || simples.length || (corregido && !conBotones.length)) await enviarMensaje(chatId, [corregido, entrada.leido, ...simples].filter(Boolean).join('\n\n'));
     for (const r of conBotones) {
       if (r.semana) await enviarResumenSemanal(chatId);
       else if (r.menu) await enviarConMenu(chatId, r.texto);
-      else await enviarMensaje(chatId, r.texto, r.botones);
+      else await enviarMensaje(chatId, corregido && !simples.length && !entrada.leido ? `${corregido}\n${r.texto}` : r.texto, r.botones);
     }
   } catch (e) {
     console.error('Error procesando mensaje', e);

@@ -11,9 +11,8 @@ export const dynamic = 'force-dynamic';
  * Es una sola consulta pequeña: conteos y sumas de las tablas que se ven en el dashboard.
  */
 export async function GET() {
-  if (!(await haySesion())) return new Response('Sesión vencida', { status: 401 });
   await asegurarEsquema();
-  const [r] = await sql().query(`SELECT md5(concat_ws('|',
+  const [sesion, [r]] = await Promise.all([haySesion(), sql().query(`SELECT md5(concat_ws('|',
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) || ':' || COALESCE(max(id), 0) || ':' || COALESCE(sum(hashtext(categoria || concepto || COALESCE(cuenta_id, 0))), 0) FROM gastos),
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) || ':' || COALESCE(max(id), 0) || ':' || COALESCE(sum(hashtext(concepto || COALESCE(cuenta_id, 0))), 0) FROM ingresos),
       (SELECT count(*) || ':' || COALESCE(sum(saldo), 0) || ':' || COALESCE(max(actualizado)::text, '') FROM cuentas),
@@ -30,6 +29,7 @@ export async function GET() {
       (SELECT count(*) || ':' || COALESCE(sum(hashtext(estado)), 0) FROM retos),
       (SELECT count(*) || ':' || COALESCE(sum(pendiente), 0) FROM prestamos),
       (SELECT count(*) || ':' || COALESCE(sum(pendiente), 0) FROM deudas_personas)
-    )) AS v`);
+    )) AS v`)]);
+  if (!sesion) return new Response('Sesión vencida', { status: 401 });
   return Response.json({ v: String(r?.v ?? '') }, { headers: { 'Cache-Control': 'no-store' } });
 }

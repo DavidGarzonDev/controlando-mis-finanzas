@@ -33,31 +33,57 @@ export type Notificacion = {
   credito: boolean;
 };
 
-/** Códigos y claves: nunca son un movimiento (y aunque traigan un monto, no se registran). */
-const SECRETO = /\b(c[oó]digo|clave din[aá]mica|clave|otp|contrase[ñn]a|no (lo )?compartas|token|verificaci[oó]n)\b/i;
-/** No pasó la plata: rechazada, fallida, una solicitud de cobro, una promoción o un recordatorio. */
-const NO_PASO = /(?<![\p{L}\d])(rechazad[ao]|declinad[ao]|no (fue|ha sido) (aprobad|exitos)\w*|no se (pudo|realiz)\w*|fallid[ao]|fondos insuficientes|saldo insuficiente|te (est[aá] )?(pidi[oó]|cobrando|solicit\w*)|solicitud de (plata|dinero|pago)|preaprobad\w*|cupo disponible|recuerda (pagar|que)|tu extracto|fecha l[ií]mite|vence (el|ma[ñn]ana|hoy)|programad[ao] para)(?![\p{L}\d])/iu;
-/** Promociones: solo se descartan si además no dicen que pasó algo ("Compraste … con 10% de descuento" sí cuenta). */
-const PROMO = /(?<![\p{L}\d])(promo\w*|descuento|sorteo|oferta|gana(?:r|s)?|participa|cashback de|beneficio)(?![\p{L}\d])/iu;
-const HECHO = /(?<![\p{L}\d])(compraste|pagaste|enviaste|recibiste|retiraste|transferiste|compra aprobada|te enviaron|sacaste)(?![\p{L}\d])/iu;
+/** Palabra completa, con tildes: `\b` de JavaScript no las entiende. */
+const palabra = (x: string, flags = 'iu') => new RegExp(`(?<![\\p{L}\\d])(?:${x})(?![\\p{L}\\d])`, flags);
+
+/** Un código para aprobar algo ("Usa 493021 para…", "771203 es tu clave dinámica"): nunca es un movimiento, aunque traiga monto. */
+const NUM = '\\d(?:[ -]?\\d){3,7}(?![\\d.,]*\\d)';
+const OTP = [
+  new RegExp(`(?<![\\d.,$*])${NUM}\\s+es\\s+(?:tu|el|su)\\s+(?:c[oó]digo|clave|token|otp|pin)`, 'iu'),
+  new RegExp(`(?:usa|ingresa|digita|escribe)\\s+(?:el\\s+|tu\\s+)?(?:c[oó]digo\\s+|clave\\s+|token\\s+|pin\\s+)?${NUM}`, 'iu'),
+  new RegExp(`(?:c[oó]digo|clave|token|otp|pin)(?:\\s+(?:de\\s+(?:verificaci[oó]n|seguridad|acceso|confirmaci[oó]n)|din[aá]mica|temporal|[uú]nic[oa]|otp|sms))*\\s*(?:es|:|-)?\\s*(?<![\\d.,$*])${NUM}`, 'iu'),
+  palabra('para (?:aprobar|autorizar|confirmar|completar|finalizar) (?:tu|la|esta|el|una)'),
+];
+/** Palabras delicadas que también salen en compras de verdad ("con código QR", "si no fuiste tú, cambia tu clave"). */
+const DELICADO = palabra('c[oó]digo|clave|otp|contrase[ñn]a|no (?:lo |los |las |la )?compartas|token|verificaci[oó]n');
+
+/** Verbos de algo que YA pasó. */
+const HECHO = palabra('compraste|pagaste|enviaste|recibiste(?! (?:una? |el |tu )?(?:nuev[ao] )?(?:solicitud|c[oó]digo|mensaje|bono|cup[oó]n|descuento|beneficio|notificaci|factura|oferta|regalo|cr[eé]dito|[\\d.]+ puntos))|retiraste|transferiste|sacaste|pasaste|recargaste|abonaste|realizaste|hiciste|recibimos tu pago|te (?:envi[oó]|enviaron|transfiri[oó]|transfirieron|consign[oó]|consignaron|abonaron|abon[oó]|lleg[oó]|devolvimos|pagaron)');
+/** O dicho como aviso del banco: "le informa Compra por…", "Compra aprobada…". */
+const AVISO = palabra('le informa|(?:compra|transacci[oó]n|transferencia|pago) (?:aprobad[ao]|exitos[ao]|realizad[ao]|recibid[ao])|(?:compra|pago|retiro|transferencia|consignaci[oó]n) por');
+/** Lo dice sin duda: un verbo en pasado, o "le informa / exitosa / aprobada". */
+const firme = (t: string) => HECHO.test(t) || palabra('le informa|exitos[ao]|aprobad[ao]').test(t);
+const paso = (t: string) => HECHO.test(t) || AVISO.test(t);
+
+/** No pasó la plata: nunca se registra. */
+const RECHAZADO = palabra('rechazad[ao]|declinad[ao]|cancelad[ao]|no (?:fue|ha sido) (?:aprobad|exitos|posible|autorizad)[\\p{L}]*|no se (?:pudo|realiz)[\\p{L}]*|fallid[ao]|fondos insuficientes|saldo insuficiente');
+/** Todavía no ha pasado (cobros que te piden, recordatorios): solo cuenta si además dice que ya lo hiciste. */
+const PENDIENTE = palabra('te (?:est[aá] )?(?:pidi[oó]|cobrando|solicit[\\p{L}]*)|solicitud de (?:plata|dinero|pago|cobro)|recuerda pagar|pago m[ií]nimo|tu extracto|fecha l[ií]mite|vence|programad[ao]|agendad[ao]|antes del|realiza tu pago|paga (?:tu|aqu[ií]|ya|en|f[aá]cil)|factura');
+/** Informativo o promoción: se ignora si no hay un movimiento de verdad en el texto. */
+const INFORMATIVO = palabra('preaprobad[\\p{L}]*|cupo disponible|recuerda que');
+const PROMO = palabra('promo[\\p{L}]*|descuento|sorteo|oferta|gana(?:r|s)?|participa|cashback|beneficio');
+
 const PAGO_TARJETA = /(?<![\p{L}\d])(recibimos tu pago|(pago|abono|pagaste|abonaste)( de)?( \$ ?[\d.,]+)? (a|de|en|para) (tu |la )?(tarjeta|t\.? ?cr[eé]d\w*|cr[eé]dito)|pago (de|a) tu (tarjeta|cr[eé]dito|obligaci[oó]n))(?![\p{L}\d])/iu;
-const DEVOLUCION = /(?<![\p{L}\d])(te devolvimos|devoluci[oó]n|reembolso|reverso|reversi[oó]n|reintegro|anulaci[oó]n de (la )?compra)(?![\p{L}\d])/iu;
-const INGRESO = /\b(recibiste|te lleg[oó]|te envi(?:[oó]|aron)|te transfiri(?:[oó]|eron)|te consign\w*|te giraron|te lleg[oó] plata|abono a tu cuenta|consignaci[oó]n recibida|transferencia recibida|recibes|ingres[oó] (dinero|plata)|te pagaron)(?![\p{L}\d])/iu;
-const RETIRO = /\b(retiraste|retiro (en|por|de)|sacaste)(?![\p{L}\d])/iu;
-const TRANSFERENCIA = /\b(transferiste|transferencia (de|por|exitosa|enviada)|env[ií]o exitoso)(?![\p{L}\d])/iu;
-const GASTO = /\b(compraste|compra( aprobada| exitosa)?( por| de| en)?|pagaste|pasaste|pago (exitoso|por|de|en|a)|enviaste|env[ií]o (de|por|a)|debitamos|d[eé]bito (autom[aá]tico|por|de)|cargo (por|de)|cobro (de|por)|cuota de manejo|comisi[oó]n (de|por)|pagos? pse|transacci[oó]n (aprobada|exitosa|por))(?![\p{L}\d])/iu;
-/** Nómina y abonos a tu cuenta también son ingresos. */
-const NOMINA = /(?<![\p{L}\d])(n[oó]mina|abono (a|en) tu cuenta|pago de (tu )?salario)(?![\p{L}\d])/iu;
+const DEVOLUCION = palabra('te devolvimos|devoluci[oó]n|reembolso|reverso|reversi[oó]n|reintegro|anulaci[oó]n de (?:la )?compra');
+/** Nómina y salario: siempre entran, aunque digan "pago de". */
+const NOMINA = palabra('n[oó]mina|abono (?:a|en) tu cuenta|pago de (?:tu )?salario');
+const INGRESO = palabra('recibiste(?! (?:una? |el |tu )?(?:nuev[ao] )?(?:solicitud|c[oó]digo|mensaje|bono|cup[oó]n|descuento|beneficio|notificaci|factura|oferta|regalo|cr[eé]dito|[\\d.]+ puntos))|recibes|te lleg[oó]|te envi(?:[oó]|aron)|te transfiri(?:[oó]|eron)|te consign[\\p{L}]*|te abon[\\p{L}]*|te deposit[\\p{L}]*|te giraron|te pagaron|abonamos|recepci[oó]n (?:de )?(?:una )?transferencia|consignaci[oó]n (?:recibida|por|de|en)|transferencia (?:por [^.]{0,30})?recibida|dep[oó]sito (?:por|de|en|recibido)|ingres[oó] (?:dinero|plata|a tu cuenta)');
+const RETIRO = palabra('retiraste|retiro (?:en|por|de)|sacaste');
+const TRANSFERENCIA = palabra('transferiste|transferencia (?:de|por|exitosa|enviada)|env[ií]o exitoso');
+const RECARGA = palabra('recargaste|recarga (?:exitosa|por|de|a)');
+const GASTO = palabra('compraste|compra (?:aprobada|exitosa|realizada|por|de|en)|compra(?= (?:\\$|COP))|pagaste|pasaste|pago (?:exitoso|por|de|en|a)|enviaste|env[ií]o (?:de|por|a)|debitamos|d[eé]bito (?:autom[aá]tico|por|de)|cargo (?:por|de)|cobro (?:de|por)|cuota de manejo|comisi[oó]n (?:de|por)|pagos? pse|transacci[oó]n (?:aprobada|exitosa|por)|recargaste|recarga (?:exitosa|por|de|a)');
 
 /** "…en su cuenta de Nequi", "…a la cuenta Bancolombia *5678", "…a la llave @juan": el banco de quien recibe. */
 const DESTINO = /\b(?:en su cuenta|a (?:la|su) cuenta|a la llave|hacia|cuenta destino|con destino a)\b[^.;]*/gi;
+/** "Saldo disponible $480.000", "Cupo: $1.200.000": montos que no son el del movimiento. */
+const OTRO_MONTO = /(?:saldo|cupo|disponible|l[ií]mite|pago m[ií]nimo|te quedan?|4x1000)[^$\d.;]{0,30}(?:\$|COP)\s?\d[\d.,]*/giu;
 
-/** "$45.000,00" → 45000 · "$45,000.00" → 45000 · "$ 1.250.000" → 1250000 · "COP 15000" → 15000 */
+/** "$45.000,00" → 45000 · "$45,000.00" → 45000 · "$ 1.250.000" → 1250000 · "COP 15000" · "45.000 COP" · "45.000 pesos" */
 export function montoDe(texto: string): number | null {
-  const m = texto.match(/(?:\$|COP|cop)\s?([\d][\d.,]*)/);
+  const m = texto.match(/(?:\$|COP)\s?(\d[\d.,]*)|(?<![\d.,])(\d[\d.,]*)\s?(?:COP|pesos)(?![\p{L}])/iu);
   if (!m) return null;
   // Si termina en dos dígitos después del último punto o coma, son centavos: fuera. El resto son miles.
-  const t = m[1].replace(/[.,]$/, '').replace(/[.,]\d{2}$/, '');
+  const t = (m[1] ?? m[2]).replace(/[.,]$/, '').replace(/[.,]\d{2}$/, '');
   const n = Number(t.replace(/[.,]/g, ''));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
@@ -76,13 +102,15 @@ function bonito(s: string): string {
 }
 
 function comercioDe(texto: string, tipo: Notificacion['tipo']): string | null {
-  const corte = /\s+en\s+(?:tu|su)\b|\s+(?:con|desde|el|a las|por valor|por \$|t\.?\s?(?:deb|cred)|tarjeta|cuenta|cta|ref|referencia|aprobad[ao])\b|[,.;]\s|\s\d{1,2}:\d{2}|\s\d{1,2}\/\d{1,2}|$/i;
+  // Dónde termina el nombre. "con" y "el" solo cortan si sigue algo del banco: "CREPES CON AMOR" y "RESTAURANTE EL CIELO" van completos.
+  const corte = /\s+en\s+(?:tu|su|la\s+cuenta|cta)\b|\s+con\s+(?:tu|su|la\s+tarjeta|tarjeta|t\.|cargo|c[oó]digo|qr|visa|master|nu\b|cup[oó]n|\d|\*)|\s+el\s+(?:d[ií]a\b|\d)|\s+a\s+las\s+\d|\s+a\s+\d+\s+cuotas|\s+(?:desde|por\s+valor|t\.?\s?(?:deb|cred)|tarjeta|cuenta|cta|ref|referencia|aprobad[ao])\b|\s+por\s+(?:\$|COP)|[,.;]\s|[.;]$|\s\d{1,2}:\d{2}|\s\d{1,2}\/\d{1,2}|$/i;
   const tomar = (re: RegExp) => {
     const m = texto.match(re);
     if (!m) return null;
     const resto = m[1];
     const fin = resto.search(corte);
-    const s = (fin >= 0 ? resto.slice(0, fin) : resto).replace(/\*\d+/g, '').replace(/\*/g, ' ').replace(/\s\d{1,2}:\d{2}$/, '').trim();
+    // "MERCADO PAGO*TIENDA LUZ", "BOLD*CAFE": el comercio es lo que va después de la pasarela de pago
+    const s = (fin >= 0 ? resto.slice(0, fin) : resto).replace(/^(?:mercado\s?pago|merpago|payu|dlo?|bold|wompi|epayco|sumup|paypal|pp|ebanx|sq)\s?\*\s?/i, '').replace(/\*\d+/g, '').replace(/\*/g, ' ').replace(/\s\d{1,2}:\d{2}$/, '').trim().replace(/\s+(?:por|en|de|con)$/i, '');
     return s.length >= 2 ? bonito(s) : null;
   };
   if (tipo === 'ingreso') {
@@ -95,31 +123,43 @@ function comercioDe(texto: string, tipo: Notificacion['tipo']): string | null {
 }
 
 /**
+ * Qué pasó. Si el texto dice dos cosas ("Pagaste $20.000 en D1. Recibiste 50 puntos"), manda la primera.
+ */
+function tipoDe(t: string, esWallet: boolean): Notificacion['tipo'] | null {
+  if (PAGO_TARJETA.test(t)) return 'pago_tarjeta';
+  if (DEVOLUCION.test(t)) return 'devolucion';
+  if (NOMINA.test(t)) return 'ingreso';
+  if (RECARGA.test(t)) return /tu (nequi|daviplata|dale|movii|cuenta|billetera)/i.test(t) ? 'ingreso' : 'gasto';
+  const donde = (r: RegExp) => { const i = t.search(r); return i < 0 ? Infinity : i; };
+  const orden = ([['ingreso', donde(INGRESO)], ['retiro', donde(RETIRO)], ['transferencia', donde(TRANSFERENCIA)], ['gasto', donde(GASTO)]] as const)
+    .filter(([, i]) => i !== Infinity)
+    .sort((a, b) => a[1] - b[1]);
+  const primero = orden[0]?.[0];
+  if (!primero) return esWallet ? 'gasto' : null;
+  // "Envío de Juan a tu cuenta": entra. (Si dice "desde", es tuya de las dos puntas.)
+  if ((primero === 'gasto' || primero === 'transferencia') && !HECHO.test(t) && /\b(env[ií]o|transferencia) de\b.*\ba tu (cuenta|nequi|daviplata)\b/i.test(t) && !/\bdesde\b/i.test(t)) return 'ingreso';
+  // A una cuenta con número puede ser tuya (se mira después); a una persona es un envío
+  if (primero === 'transferencia') return /\ba\s+(?:la\s+|tu\s+)?(?:cuenta|cta)\b/i.test(t) ? 'transferencia' : 'gasto';
+  return primero;
+}
+
+/**
  * @param app Nombre de la app que la mostró ("Google Wallet", "Nequi"…): Wallet solo pone el comercio y el monto.
  */
 export function leerNotificacion(texto: string, app?: string | null): Notificacion | null {
   const t = texto.replace(/\s+/g, ' ').trim();
-  if (!t || SECRETO.test(t) || NO_PASO.test(t)) return null;
-  if (PROMO.test(t) && !HECHO.test(t)) return null;
+  if (!t || OTP.some((r) => r.test(t)) && !HECHO.test(t.replace(/(?<!\p{L})(c[oó]digo|clave|token|otp|pin)(?!\p{L}).*$/iu, '$1'))) return null;
+  if (DELICADO.test(t) && !paso(t)) return null;
+  if (RECHAZADO.test(t) && !/te devolvimos|reembols/i.test(t)) return null;
+  if (PENDIENTE.test(t) && !firme(t)) return null;
+  if ((INFORMATIVO.test(t) || PROMO.test(t)) && !paso(t)) return null;
   // En dólares ("USD 15,99", "US$ 9.99"): se convierte después con la TRM
   const enDolares = /\b(usd|us\$|d[oó]lares?)\b/i.test(t) && !/\bCOP\b/.test(t) ? montoEnDolares(t) : null;
-  const monto = enDolares ? 0 : montoDe(t);
+  const monto = enDolares ? 0 : montoDe(t.replace(OTRO_MONTO, ' ')) ?? montoDe(t);
   if (!enDolares && !monto) return null;
 
   const esWallet = /wallet/i.test(app ?? '');
-  const tipo: Notificacion['tipo'] | null = PAGO_TARJETA.test(t)
-    ? 'pago_tarjeta'
-    : DEVOLUCION.test(t)
-      ? 'devolucion'
-      : INGRESO.test(t) || NOMINA.test(t)
-        ? 'ingreso'
-        : RETIRO.test(t)
-          ? 'retiro'
-          : TRANSFERENCIA.test(t) && /\ba\s+(?:la\s+|tu\s+)?(?:cuenta|cta)\b/i.test(t)
-            ? 'transferencia'
-            : GASTO.test(t) || TRANSFERENCIA.test(t) || esWallet
-              ? 'gasto'
-              : null;
+  const tipo = tipoDe(t, esWallet);
   if (!tipo) return null;
 
   const cuatro = [...t.matchAll(/(?:\*|terminad[ao] en\s+|final(?:izada)? en\s+|No\.?\s?)(\d{4})\b/gi)].map((m) => m[1]);
@@ -136,7 +176,8 @@ export function leerNotificacion(texto: string, app?: string | null): Notificaci
     tipo,
     monto: monto ?? 0,
     ...(enDolares ? { usd: enDolares.usd } : {}),
-    comercio: tipo === 'devolucion' && !comercio ? (comercioDe(t, 'gasto') ?? null) : comercio,
+    comercio: comercio
+      ?? (tipo === 'devolucion' ? comercioDe(t, 'gasto') : RECARGA.test(t) && tipo === 'gasto' ? 'Recarga celular' : tipo === 'ingreso' && /consignaci/i.test(t) ? 'Consignación' : null),
     // El banco que avisa es el tuyo; el de destino ("…en su cuenta de Nequi") no cuenta, salvo si la plata te llegó a ti.
     banco: bancoEnTexto(tipo === 'ingreso' ? t : t.replace(DESTINO, ' '))?.id ?? null,
     ultimos4,

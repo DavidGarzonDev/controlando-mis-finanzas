@@ -163,11 +163,13 @@ export async function crearSesion(ip: string, agente: string, recordar: boolean)
 /** ¿La sesión existe, no venció y no fue cerrada? (Actualiza "última vez" como mucho cada 5 minutos.) */
 export async function sesionActiva(id: string): Promise<boolean> {
   const h = await huella(id);
-  const rows = await sql()`
-    UPDATE sesiones SET ultima = now()
-    WHERE id = ${h} AND NOT revocada AND expira > now()
-    RETURNING id`;
-  return rows.length > 0;
+  const [s] = await sql()`
+    SELECT ultima < now() - interval '5 minutes' AS vieja FROM sesiones
+    WHERE id = ${h} AND NOT revocada AND expira > now()`;
+  if (!s) return false;
+  // "Última vez" se anota cada 5 minutos: la página pregunta cada 20 segundos y no hace falta escribir en cada una
+  if (s.vieja) await sql()`UPDATE sesiones SET ultima = now() WHERE id = ${h}`.catch(() => {});
+  return true;
 }
 
 export async function cerrarSesion(id: string) {

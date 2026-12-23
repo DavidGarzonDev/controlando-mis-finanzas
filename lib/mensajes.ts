@@ -1,5 +1,5 @@
 import * as db from './datos';
-import { CATEGORIAS, conEmoji, type CategoriaPropia } from './categorias';
+import { CATEGORIAS, conEmoji, sinTildes, type CategoriaPropia } from './categorias';
 import { mesClave } from './fechas';
 import { rachaLimite } from './retosComun';
 import { esc, pesos, type Boton } from './telegram';
@@ -39,7 +39,7 @@ export function lineasHoy(r: db.Resumen): string[] {
 }
 
 /** Un comentario corto según cómo vas, con tono de parcero. Varía para que no suene a robot. */
-async function frase(r: db.Resumen, g: db.Gasto): Promise<string | null> {
+async function frase(r: db.Resumen, g: db.Gasto, porDia: number[]): Promise<string | null> {
   if (/domicilio|rappi|ifood|didi\s*food|picap/i.test(g.concepto)) {
     const d = await db.vecesEnLaSemana('domicilio|rappi|ifood|didi\\s*food|picap');
     if (d.veces >= 3) return `Van <b>${d.veces} domicilios</b> esta semana (${pesos(d.total)}). Cocinar uno te ahorra unos ${pesos(Math.round(d.total / d.veces / 1000) * 1000)} 🛵`;
@@ -48,7 +48,6 @@ async function frase(r: db.Resumen, g: db.Gasto): Promise<string | null> {
   const ratio = r.gastadoHoy / r.presupuestoHoy;
   if (ratio > 1) return elegir(['Hoy ya te pasaste. Mañana arrancamos de nuevo 💪', 'Ojo: pasaste el límite de hoy. Lo que sigue, solo lo necesario.']);
   if (ratio > 0.8) return elegir(['Pilas: ya casi llegas al límite de hoy.', 'Vas cerquita del límite de hoy, frena un poquito.', 'Te queda poquito para hoy, cuídalo.']);
-  const porDia = await db.gastosPorDia(mesClave());
   const racha = rachaLimite(porDia, r.presupuestoHoy, r.diaHoy);
   if (racha >= 2 && ratio <= 0.6) return elegir([`Vas juicioso: ${racha} días seguidos sin pasarte 🔥`, `${racha} días cumpliendo el límite. ¡Así es! 🔥`]);
   if (ratio < 0.5) return elegir(['Anotado. Vas bien hoy 👌', 'Listo, vas muy bien.', 'Anotado. Todo bajo control.', 'Hecho. Sigues dentro del límite.']);
@@ -74,9 +73,10 @@ type Abierto = 'categoria' | 'cuenta' | 'dividir' | null;
 
 /** La tarjeta de un gasto con sus botones. `extra`: líneas que solo van la primera vez (retos, avisos). */
 export async function tarjetaGasto(id: number, o: { extra?: string[]; abierto?: Abierto; usoIA?: boolean } = {}): Promise<Tarjeta | null> {
-  const [g, cuentas, propias, r, division] = await Promise.all([db.gastoPorId(id), db.cuentas(), db.categoriasPropias(), db.resumen(), db.divisionDeGasto(id)]);
+  const [g, cuentas, propias, r, division, duda, porDia] = await Promise.all([
+    db.gastoPorId(id), db.cuentas(), db.categoriasPropias(), db.resumen(), db.divisionDeGasto(id), db.dudaMonto('gasto', id), db.gastosPorDia(mesClave()),
+  ]);
   if (!g) return null;
-  const duda = await db.dudaMonto('gasto', id);
   const cuenta = cuentas.find((c) => c.id === g.cuentaId);
 
   const lineas = [
@@ -90,7 +90,7 @@ export async function tarjetaGasto(id: number, o: { extra?: string[]; abierto?: 
   lineas.push('', ...lineasHoy(r));
   const tope = lineaTope(r, g.categoria);
   if (tope) lineas.push(tope);
-  const f = await frase(r, g);
+  const f = await frase(r, g, porDia);
   if (f) lineas.push(`<i>${f}</i>`);
   if (o.extra?.length) lineas.push('', ...o.extra);
 
@@ -133,6 +133,11 @@ export async function tarjetaGasto(id: number, o: { extra?: string[]; abierto?: 
   if (!division && g.categoria !== 'Ajuste' && g.monto >= 4_000 && /^(Comida|Salidas|Transporte|Compras|Hogar|Servicios)$/.test(g.categoria)) {
     botones.push([{ texto: 'Dividir la cuenta', dato: `dv:${id}` }]);
   }
+  // ¿Es un gasto fijo que aún tienes por pagar? (mismo valor, o mismo nombre y valor parecido: la luz cambia cada mes)
+  const sinT = (x: string) => sinTildes(x.toLowerCase());
+  const fijo = division ? undefined : r.pendientes.find((p) => p.tipo === 'fijo' && (p.monto === g.monto
+    || (Math.abs(p.monto - g.monto) <= p.monto * 0.4 && sinT(p.nombre).split(/\s+/).some((w) => w.length >= 4 && sinT(g.concepto).includes(w)))));
+  if (fijo) botones.push([{ texto: `Es mi ${fijo.nombre} de este mes`.slice(0, 60), dato: `ef:${id}:${fijo.id}` }]);
   // Plata que le diste a alguien: quizá te la van a devolver
   if (/env[ií]o a|prest|le di a|le mand|a mi (novia|novio|mam[aá]|pap[aá]|herman|amig|abuel|t[ií][oa]|prim)/i.test(g.concepto)) {
     botones.push([{ texto: 'Es préstamo (me lo devuelven)', dato: `ep:${id}` }]);
@@ -142,9 +147,8 @@ export async function tarjetaGasto(id: number, o: { extra?: string[]; abierto?: 
 
 /** La tarjeta de un ingreso: a qué cuenta entró, cuánto queda libre y botones Cuenta / Deshacer. */
 export async function tarjetaIngreso(id: number, o: { abierto?: Abierto } = {}): Promise<Tarjeta | null> {
-  const [i, cuentas, r] = await Promise.all([db.ingresoPorId(id), db.cuentas(), db.resumen()]);
+  const [i, cuentas, r, duda] = await Promise.all([db.ingresoPorId(id), db.cuentas(), db.resumen(), db.dudaMonto('ingreso', id)]);
   if (!i) return null;
-  const duda = await db.dudaMonto('ingreso', id);
   const cuenta = cuentas.find((c) => c.id === i.cuentaId);
   const lineas = [
     `💰 <b>${esc(i.concepto)}</b> · +${pesos(i.monto)}`,

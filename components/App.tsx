@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeftRight, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardList, Download, Flame, LayoutDashboard, WalletCards,
@@ -16,18 +17,13 @@ import type {
 import type { Hoy } from '@/lib/fechas';
 import { rachaLimite, type Reto } from '@/lib/retosComun';
 import { BarrasHistorial, Calendario, Chispa, CurvaMes, Dona } from './graficas';
-import { Creditos } from './Creditos';
-import { Plan } from './Plan';
 import { Contador } from './animacion';
 import { BotonPrivado, BotonTema } from './Tema';
-import { Modal, type Editor } from './Modal';
-import { Paleta } from './Paleta';
+import type { Editor } from './Modal';
 import { InvitacionRegistro } from './AppNativa';
 import { Sincronizar } from './Sincronizar';
 import { PROYECTO } from '@/lib/proyecto';
 import { confeti } from './Celebrar';
-import { Historias } from './Historias';
-import { AnioEnPilas } from './AnioEnPilas';
 import { salir } from '@/app/entrar/acciones';
 import { IconoCat } from './IconoCat';
 import type { CategoriaPropia } from '@/lib/categorias';
@@ -44,6 +40,23 @@ type Props = {
   prestamos: Prestamo[];
   debes: DeudaPersona[];
 };
+// Lo que no se ve al abrir se descarga aparte: la primera pantalla sale antes. Apenas el navegador queda
+// libre se traen en segundo plano, así al tocar una pestaña o "Registrar" ya están listas.
+const PARTES = {
+  creditos: () => import('./Creditos').then((m) => m.Creditos),
+  plan: () => import('./Plan').then((m) => m.Plan),
+  modal: () => import('./Modal').then((m) => m.Modal),
+  paleta: () => import('./Paleta').then((m) => m.Paleta),
+  historias: () => import('./Historias').then((m) => m.Historias),
+  anio: () => import('./AnioEnPilas').then((m) => m.AnioEnPilas),
+};
+const Creditos = dynamic(PARTES.creditos, { ssr: false });
+const Plan = dynamic(PARTES.plan, { ssr: false });
+const Modal = dynamic(PARTES.modal, { ssr: false });
+const Paleta = dynamic(PARTES.paleta, { ssr: false });
+const Historias = dynamic(PARTES.historias, { ssr: false });
+const AnioEnPilas = dynamic(PARTES.anio, { ssr: false });
+
 type Tab = 'resumen' | 'movimientos' | 'billetera' | 'plan';
 
 const TABS: { id: Tab; label: string; Icono: typeof LayoutDashboard }[] = [
@@ -133,6 +146,17 @@ export default function App(p: Props) {
     const t = requestAnimationFrame(() => setIndicadorListo(true));
     return () => cancelAnimationFrame(t);
   }, []);
+
+  useEffect(() => {
+    const traer = () => { for (const f of [PARTES.modal, PARTES.creditos, PARTES.plan, PARTES.paleta]) f().catch(() => {}); };
+    const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (n: number) => void };
+    if (!w.requestIdleCallback) { const t = setTimeout(traer, 800); return () => clearTimeout(t); }
+    const id = w.requestIdleCallback(traer, { timeout: 2500 });
+    return () => w.cancelIdleCallback?.(id);
+  }, []);
+  // La paleta se monta la primera vez que se abre (y queda lista para las siguientes)
+  const [paletaUsada, setPaletaUsada] = useState(false);
+  useEffect(() => { if (paleta) setPaletaUsada(true); }, [paleta]);
 
   const avisar = useCallback((texto: string) => setAviso({ texto, n: Date.now() }), []);
   useEffect(() => {
@@ -273,7 +297,7 @@ export default function App(p: Props) {
         <Historias mes={p.mes} r={p.resumen} porDia={p.porDia} historial={p.historial} gastos={p.gastos} metas={p.metas} patrimonio={p.patrimonio} cerrar={() => setHistorias(false)} />
       )}
       {anio && <AnioEnPilas anio={anio} cerrar={() => setAnio(null)} />}
-      <Paleta abierta={paleta} verAnio={() => setAnio(p.hoy.mes === 1 ? p.hoy.anio - 1 : p.hoy.anio)} cerrar={() => setPaleta(false)} ir={ir} abrir={setEditor} mes={p.mes} />
+      {(paleta || paletaUsada) && <Paleta abierta={paleta} verAnio={() => setAnio(p.hoy.mes === 1 ? p.hoy.anio - 1 : p.hoy.anio)} cerrar={() => setPaleta(false)} ir={ir} abrir={setEditor} mes={p.mes} />}
 
       <Sincronizar />
       <div className="aviso-zona" aria-live="polite">

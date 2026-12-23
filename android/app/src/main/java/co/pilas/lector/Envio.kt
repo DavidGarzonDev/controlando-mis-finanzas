@@ -32,7 +32,10 @@ object Envio {
         val recortada = JSONArray()
         val desde = maxOf(0, cola.length() - MAX_COLA)
         for (i in desde until cola.length()) recortada.put(cola.get(i))
-        archivo(c).writeText(recortada.toString())
+        // Se escribe aparte y se cambia de una: si el celular se apaga a mitad, no se pierde la cola
+        val tmp = File(c.filesDir, "cola.tmp")
+        tmp.writeText(recortada.toString())
+        if (!tmp.renameTo(archivo(c))) archivo(c).writeText(recortada.toString())
     }
 
     @Synchronized
@@ -44,43 +47,71 @@ object Envio {
 
     fun pendientes(c: Context): Int = leerCola(c).length()
 
-    /** Manda todo lo que esté en la cola, en orden. Se detiene si no hay internet (y programa un reintento). */
-    fun enviarPendientes(c: Context, alTerminar: (() -> Unit)? = null) {
+    /**
+     * Manda todo lo que esté en la cola, en orden. Si algo falla, queda guardado y se reintenta después.
+     * programar = false cuando ya lo llamó el reintento: Android lo repite solo, cada vez más espaciado.
+     */
+    fun enviarPendientes(c: Context, programar: Boolean = true, alTerminar: (() -> Unit)? = null) {
         val ctx = c.applicationContext
         hilo.execute {
             try {
-                vaciarCola(ctx)
+                if (!vaciarCola(ctx) && programar) programarReintento(ctx)
             } finally {
                 alTerminar?.invoke()
             }
         }
     }
 
-    private fun vaciarCola(c: Context) {
-        if (!Config.conectado(c)) return
-        while (true) {
-            val cola = leerCola(c)
-            if (cola.length() == 0) return
-            val item = cola.getJSONObject(0)
+    /** Solo estas respuestas significan "ya la recibí". Todo lo demás (404, 429, 500, una página de error) se reintenta. */
+    private fun recibida(r: Respuesta) = (r.codigo in 200..299 && r.json != null) || r.codigo == 400
+
+    /** false si quedó algo por reintentar. */
+    private fun vaciarCola(c: Context): Boolean {
+        if (!Config.conectado(c)) return true
+        val cola = leerCola(c)
+        var fallas = 0
+        for (i in 0 until cola.length()) {
+            val item = cola.getJSONObject(i)
+            val id = item.optString("id")
             val r = try { post(c, item) } catch (_: Exception) { null }
-            when {
-                r == null || r.codigo >= 500 || r.codigo == 0 -> { programarReintento(c); return }
-                r.codigo == 401 -> {
-                    Config.marcarErrorLlave(c, r.json?.optString("error").orEmpty().ifBlank { "La llave ya no sirve. Conecta el celular otra vez desde Pilas." })
-                    return
-                }
-                else -> {
-                    val estado = r.json?.optString("estado").orEmpty()
-                    val resumen = r.json?.optString("resumen").orEmpty().ifBlank { item.optString("texto").take(80) }
-                    Config.anotarHistorial(c, item.optString("app"), resumen, estado.ifBlank { "error ${r.codigo}" })
-                    quitarPrimero(c, item.optString("id"))
-                }
+            if (r == null || r.codigo <= 0) return false // sin internet: no tiene caso probar las demás
+            if (r.codigo == 401 && r.json != null) {
+                Config.marcarErrorLlave(c, r.json.optString("error").ifBlank { "La llave ya no sirve. Conecta el celular otra vez desde Pilas." })
+                return true
             }
+            if (recibida(r)) {
+                val estado = r.json?.optString("estado").orEmpty()
+                val resumen = r.json?.optString("resumen").orEmpty().ifBlank { item.optString("texto").take(80) }
+                Config.anotarHistorial(c, item.optString("app"), resumen, estado.ifBlank { "error ${r.codigo}" })
+                quitar(c, id)
+                fallas = 0
+                continue
+            }
+            // El servidor está caído o esta no la pudo procesar: se deja y se sigue, para que una sola no tranque la fila
+            if (anotarIntento(c, id)) Config.anotarHistorial(c, item.optString("app"), item.optString("texto").take(80), "error ${r.codigo}")
+            if (r.codigo == 429 || ++fallas >= 3) return false
         }
+        return leerCola(c).length() == 0
+    }
+
+    /** Suma un intento. Después de muchos y de 3 días se descarta (true). */
+    @Synchronized
+    private fun anotarIntento(c: Context, id: String): Boolean {
+        val cola = leerCola(c)
+        for (i in 0 until cola.length()) {
+            val x = cola.getJSONObject(i)
+            if (x.optString("id") != id) continue
+            val n = x.optInt("intentos") + 1
+            if (n >= 20 && System.currentTimeMillis() - x.optLong("cuando") > 3 * 86_400_000L) { quitar(c, id); return true }
+            x.put("intentos", n)
+            guardarCola(c, cola)
+            return false
+        }
+        return false
     }
 
     @Synchronized
-    private fun quitarPrimero(c: Context, id: String) {
+    private fun quitar(c: Context, id: String) {
         val cola = leerCola(c)
         val nueva = JSONArray()
         var quitado = false
@@ -116,7 +147,9 @@ object Envio {
     /** Pide a Android que vuelva a intentar cuando haya internet (aunque la app esté cerrada). */
     fun programarReintento(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java) ?: return
+        if (js.getPendingJob(1) != null) return // ya hay uno: volver a pedirlo reinicia la espera y gastaría batería
         val job = JobInfo.Builder(1, ComponentName(c, ReintentoJob::class.java))
+            .setMinimumLatency(20_000)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
             .setPersisted(true)

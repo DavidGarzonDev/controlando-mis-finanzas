@@ -117,8 +117,10 @@ object Actualizador {
     }
 
     /** Instala la versión descargada. En Android 12+ sin preguntar (cuando Android lo permite). */
-    fun instalar(c: Context): Boolean {
+    fun instalar(c: Context, pedida: Boolean = false): Boolean {
         val archivo = apk(c)
+        // Dijiste "Cancelar" hace poco: no se insiste hasta mañana (salvo que la pidas tú)
+        if (!pedida && System.currentTimeMillis() < prefs(c).getLong("actualizar_despues", 0)) return false
         if (!descargada(c) || !puedeInstalar(c)) return false
         return try {
             val pi = c.packageManager.packageInstaller
@@ -163,6 +165,10 @@ class ResultadoInstalacion : BroadcastReceiver() {
                 MainActivity.visible?.mostrarConfirmacionActualizacion()
             }
             PackageInstaller.STATUS_SUCCESS -> Actualizador.guardarConfirmacion(c, null)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                Config.prefs(c).edit().putLong("actualizar_despues", System.currentTimeMillis() + 86_400_000L).apply()
+                Actualizador.guardarConfirmacion(c, null)
+            }
             else -> Actualizador.guardarConfirmacion(c, null)
         }
     }

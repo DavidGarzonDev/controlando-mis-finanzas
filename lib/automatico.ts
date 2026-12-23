@@ -73,6 +73,22 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   // 1) La misma notificación otra vez. Con id (del celular) se compara el id; pegada al bot, el texto.
   const firma = await huella(o.id ? `notif-id:${o.id}` : `notif:${texto.replace(/\s+/g, ' ').trim().toLowerCase()}`);
   if (!(await db.notificacionNueva(firma))) return { ok: false, motivo: 'repetida', resumen: describir(n) };
+  const marca = { guardado: false };
+  try {
+    return await registrar(n, texto, o, cuando, notaUsd, marca);
+  } catch (e) {
+    // Falló antes de guardar (la base no respondió): se suelta, para que el reintento del celular sí la registre.
+    // Si ya se había guardado y falló armando la respuesta, no se repite.
+    if (marca.guardado) {
+      console.error('Se registró, pero falló la respuesta', e);
+      return { ok: true, resumen: describir(n), respuesta: `✅ ${esc(describir(n))}\n<i>${NOTA}</i>` };
+    }
+    await db.olvidarNotificacion(firma).catch(() => {});
+    throw e;
+  }
+}
+
+async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando: Date, notaUsd: string, marca: { guardado: boolean }): Promise<ResultadoAuto> {
 
   const fuente = o.paquete || o.app || 'telegram';
   // Si la notificación es de la app de un banco (Nubank, Nequi…), ese es el banco; si es del SMS o del correo, el que diga el texto.
@@ -80,16 +96,26 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   const dir: 'sale' | 'entra' = n.tipo === 'ingreso' || n.tipo === 'devolucion' ? 'entra' : 'sale';
 
   // Pago a una tarjeta o crédito: es un abono a la deuda, no un gasto
-  if (n.tipo === 'pago_tarjeta') return pagoATarjeta(n, texto, { fuente, banco, bancoApp: o.app ? bancoEnTexto(o.app)?.id ?? null : null, cuando });
+  if (n.tipo === 'pago_tarjeta') return pagoATarjeta(n, texto, { fuente, banco, bancoApp: o.app ? bancoEnTexto(o.app)?.id ?? null : null, cuando, marca });
 
   // 2) La misma plata ya llegó por otro canal (push + SMS + correo)
-  if (await db.autoDeOtroCanal(dir, n.monto, fuente, banco, cuando)) return { ok: false, motivo: 'repetida', resumen: describir(n) };
+  const otroCanal = await db.autoDeOtroCanal(dir, n.monto, fuente, banco, cuando);
+  if (otroCanal) {
+    // El segundo aviso a veces dice algo que el primero no: que fue con la tarjeta de CRÉDITO y no con la cuenta
+    if (n.credito && otroCanal.ref?.startsWith('g:')) {
+      const tarjetaDelBanco = (await db.deudas()).find((d) => d.tipo === 'tarjeta' && (n.ultimos4 ? d.ultimos4 === n.ultimos4 : d.banco === banco));
+      if (tarjetaDelBanco) await db.gastoACredito(Number(otroCanal.ref.slice(2)), tarjetaDelBanco.id);
+    }
+    return { ok: false, motivo: 'repetida', resumen: describir(n) };
+  }
 
-  const anotar = (clase: string, ref: string | null, cuentaId: number | null = null) =>
-    db.anotarAuto({ dir, clase, monto: n.monto, fuente, banco, comercio: n.comercio, ref, cuentaId, fecha: cuando });
+  const anotar = async (clase: string, ref: string | null, cuentaId: number | null = null) => {
+    marca.guardado = true;
+    await db.anotarAuto({ dir, clase, monto: n.monto, fuente, banco, comercio: n.comercio, ref, cuentaId, fecha: cuando });
+  };
 
   // 3) Ya lo anotaste a mano hace poco
-  const manual = await db.manualReciente(dir, n.monto, cuando);
+  const manual = await db.manualReciente(dir, n.monto, cuando, fuente);
   if (manual) {
     await anotar('manual', null);
     return {
@@ -123,6 +149,7 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
         if (tipoRef === 'i') await db.borrarIngreso(Number(idRef));
         const desde = dir === 'sale' ? cuenta : otraCuenta;
         const hacia = dir === 'sale' ? otraCuenta : cuenta;
+        marca.guardado = true;
         const t = await db.transferir({ desdeId: desde.id, haciaId: hacia.id, monto: n.monto, nota: 'Entre tus cuentas', origen: 'auto' });
         if (t) await db.fecharMovimiento('transferencias', t, cuando);
         await db.cambiarRefAuto(otro.id, `t:${t}`);
@@ -153,8 +180,8 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
     }
     if (tarjeta) {
       const r = await db.registrarCompraCredito(tarjeta.id, { concepto: n.comercio ?? 'Compra', monto: n.monto, cuotas: 1, origen: 'auto' });
-      if (r) await db.fecharMovimiento('compras_credito', r.compraId, cuando);
       await anotar('compra', r ? `c:${r.compraId}` : null);
+      if (r) await db.fecharMovimiento('compras_credito', r.compraId, cuando);
       const disponible = tarjeta.cupo ? tarjeta.cupo - tarjeta.saldo - n.monto : null;
       return {
         ok: true, resumen: `Compra con ${tarjeta.nombre}: ${n.comercio ?? ''} ${pesos(n.monto)}`,
@@ -164,22 +191,25 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
     const concepto = conceptoDe(n, texto);
     const categoria = await categoriaDe(concepto, n);
     const id = await db.insertarGasto({ concepto, monto: n.monto, categoria, origen: 'auto', texto, cuentaId: cuenta?.id ?? null });
-    await db.fecharMovimiento('gastos', id, cuando);
     await anotar(esEnvio ? 'envio' : 'gasto', `g:${id}`, cuenta?.id ?? null);
+    await db.fecharMovimiento('gastos', id, cuando);
     const g = await db.gastoPorId(id);
     const alertas = g ? await alertasGasto(g) : [];
     // Si hay algo raro, también te llega como notificación de la app
     if (alertas.length) await enviarPush({ titulo: `Pilas · ${concepto} ${pesos(n.monto)}`, cuerpo: sinHtml(alertas.join('\n')), url: '/#movimientos', etiqueta: 'alerta' });
     const extra = [...alertas, ...(notaUsd ? [notaUsd] : []), `<i>${NOTA} Si quieres otro nombre, escríbelo (ej. <code>almuerzo ${milesTexto(n.monto)}</code>) y lo cambio sin duplicar.</i>`];
     const t = await tarjetaGasto(id, { extra });
+    // Tienes cuenta Y tarjeta de crédito en ese banco, y el aviso no dice con cuál fue: un toque lo corrige
+    const deCredito = !esEnvio && cuenta && !/d[eé]bito|t\.?\s?deb/i.test(texto) ? tarjetas.find((x) => x.banco && x.banco === cuenta.banco) : undefined;
+    if (t && deCredito) t.botones.push([{ texto: `Fue con la ${deCredito.nombre} (crédito)`.slice(0, 60), dato: `gc:${id}:${deCredito.id}` }]);
     return { ok: true, resumen: `${concepto} ${pesos(n.monto)}`, respuesta: t ?? `✅ ${esc(concepto)} ${pesos(n.monto)}` };
   }
 
   if (n.tipo === 'ingreso' || n.tipo === 'devolucion') {
     const concepto = n.tipo === 'devolucion' ? `Devolución${n.comercio ? ` de ${n.comercio}` : ''}` : n.comercio ?? 'Ingreso';
     const id = await db.insertarIngreso({ concepto, monto: n.monto, cuentaId: cuenta?.id ?? null, origen: 'auto' });
-    await db.fecharMovimiento('ingresos', id, cuando);
     await anotar(n.tipo === 'devolucion' ? 'devolucion' : 'ingreso', `i:${id}`, cuenta?.id ?? null);
+    await db.fecharMovimiento('ingresos', id, cuando);
     const t = await tarjetaIngreso(id);
     return { ok: true, resumen: `${concepto} ${pesos(n.monto)}`, respuesta: t ? { ...t, texto: `${t.texto}\n<i>${NOTA}</i>` } : `💰 ${pesos(n.monto)}` };
   }
@@ -188,8 +218,8 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
     const efectivo = await db.cuentaEfectivo();
     const desde = cuenta && cuenta.id !== efectivo.id ? cuenta : undefined;
     const t = await db.transferir({ desdeId: desde?.id ?? null, haciaId: efectivo.id, monto: n.monto, nota: 'Retiro', origen: 'auto' });
-    if (t) await db.fecharMovimiento('transferencias', t, cuando);
     await anotar('retiro', t ? `t:${t}` : null, desde?.id ?? null);
+    if (t) await db.fecharMovimiento('transferencias', t, cuando);
     return {
       ok: true, resumen: `Retiro ${pesos(n.monto)}`,
       respuesta: `🏧 Retiraste ${pesos(n.monto)}${desde ? ` de <b>${esc(desde.nombre)}</b>` : ''}. Pasó a tu <b>Efectivo</b> (${pesos(efectivo.saldo + n.monto)}).\n<i>${NOTA}</i>`,
@@ -200,8 +230,10 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   const destino = n.destino4 ? cuentas.find((c) => c.ultimos4 === n.destino4) : undefined;
   if (destino && cuenta && destino.id !== cuenta.id) {
     const t = await db.transferir({ desdeId: cuenta.id, haciaId: destino.id, monto: n.monto, origen: 'auto' });
-    if (t) await db.fecharMovimiento('transferencias', t, cuando);
     await anotar('transferencia', t ? `t:${t}` : null, cuenta.id);
+    // El banco que la recibe también va a avisar ("Recibiste…"): queda anotado para que no cuente como ingreso
+    await db.anotarAuto({ dir: 'entra', clase: 'transferencia', monto: n.monto, fuente, banco: destino.banco, comercio: null, ref: t ? `t:${t}` : null, cuentaId: destino.id, fecha: cuando });
+    if (t) await db.fecharMovimiento('transferencias', t, cuando);
     return {
       ok: true, resumen: `Transferencia ${pesos(n.monto)}`,
       respuesta: `🔁 Pasaste ${pesos(n.monto)} de <b>${esc(cuenta.nombre)}</b> a <b>${esc(destino.nombre)}</b>.\n<i>${NOTA}</i>`,
@@ -209,8 +241,8 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   }
   const concepto = n.destino4 ? `Transferencia a cuenta *${n.destino4}` : 'Transferencia';
   const id = await db.insertarGasto({ concepto, monto: n.monto, categoria: 'Otros', origen: 'auto', texto, cuentaId: cuenta?.id ?? null });
-  await db.fecharMovimiento('gastos', id, cuando);
   await anotar('envio', `g:${id}`, cuenta?.id ?? null);
+  await db.fecharMovimiento('gastos', id, cuando);
   const t = await tarjetaGasto(id, { extra: [`<i>${NOTA}</i>`] });
   return { ok: true, resumen: `${concepto} ${pesos(n.monto)}`, respuesta: t ?? concepto };
 }
@@ -221,10 +253,10 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
  */
 async function pagoATarjeta(
   n: Notificacion, texto: string,
-  c: { fuente: string; banco: string | null; bancoApp: string | null; cuando: Date },
+  c: { fuente: string; banco: string | null; bancoApp: string | null; cuando: Date; marca: { guardado: boolean } },
 ): Promise<ResultadoAuto> {
-  const anotar = (ref: string | null, cuentaId: number | null) =>
-    db.anotarAuto({ dir: 'sale', clase: 'pago_tarjeta', monto: n.monto, fuente: c.fuente, banco: c.banco, comercio: null, ref, cuentaId, fecha: c.cuando });
+  const anotar = (ref: string | null, cuentaId: number | null, clase = 'pago_tarjeta') =>
+    db.anotarAuto({ dir: 'sale', clase, monto: n.monto, fuente: c.fuente, banco: c.banco, comercio: null, ref, cuentaId, fecha: c.cuando });
   const [cuentas, deudas] = await Promise.all([db.cuentas(), db.deudas()]);
   const bancoTexto = bancoEnTexto(texto)?.id ?? null;
   const tarjeta =
@@ -245,15 +277,16 @@ async function pagoATarjeta(
     return { ok: false, motivo: 'repetida', resumen: describir(n) };
   }
   // ¿Ya lo anotaste tú? ("pagué 200 mil a la nu")
-  const manual = await db.manualReciente('sale', n.monto, c.cuando);
+  const manual = await db.manualReciente('sale', n.monto, c.cuando, c.fuente);
   if (manual) {
-    await anotar(null, null);
+    await anotar(null, null, 'manual');
     return { ok: false, motivo: 'ya_registrado', resumen: describir(n), respuesta: `Vi un pago de ${pesos(n.monto)} a la tarjeta, pero ya lo tenías: <b>${esc(manual)}</b>.` };
   }
   // ¿Llegó antes como gasto desde la cuenta? ("Pagaste $200.000 en NU COLOMBIA") → se vuelve el abono
   let desde = cuenta;
   const gasto = await db.autoReciente(['gasto', 'envio'], n.monto, c.cuando);
   if (tarjeta && gasto?.ref?.startsWith('g:') && gasto.comercio && bancoEnTexto(gasto.comercio)?.id === tarjeta.banco) {
+    c.marca.guardado = true;
     await db.borrarGasto(Number(gasto.ref.slice(2)));
     desde = desde ?? cuentas.find((x) => x.id === gasto.cuentaId) ?? null;
     await db.cambiarRefAuto(gasto.id, 'pago_tarjeta');
@@ -265,6 +298,7 @@ async function pagoATarjeta(
     return { ok: true, resumen: `Pago de tarjeta ${pesos(n.monto)}`, respuesta: t ?? 'Listo.' };
   }
   const r = await db.abonarDeudaPorId(tarjeta.id, n.monto, desde?.id ?? null, 'cuota', 'auto');
+  c.marca.guardado = true;
   await anotar(r ? `a:${r.abonoId}` : null, desde?.id ?? null);
   const lineas = [
     `💳 Pago de <b>${pesos(n.monto)}</b> a <b>${esc(tarjeta.nombre)}</b>. Ahora debes <b>${pesos(r?.saldo ?? 0)}</b>.`,

@@ -58,15 +58,27 @@ class LectorService : NotificationListenerService() {
         return n
     }
 
-    /** Texto de notificaciones "resumen" y normales leídas hace poco: una compra que llega en las dos se manda una vez. */
+    /** Cuándo se leyó cada texto: como notificación normal ("n|") o como resumen de grupo ("r|"). */
     private val recientes = HashMap<String, Long>()
 
-    private fun vistaHacePoco(clave: String): Boolean {
+    /**
+     * Algunos bancos muestran la misma compra dos veces: una normal y una "resumen" del grupo. Esa se manda una vez.
+     * Dos compras iguales (dos pasajes seguidos) llegan como dos notificaciones normales y las dos cuentan.
+     */
+    private fun esCopia(clave: String, llave: String, resumen: Boolean): Boolean {
         val ahora = System.currentTimeMillis()
-        recientes.entries.removeAll { ahora - it.value > 5 * 60_000 }
-        if (recientes.containsKey(clave)) return true
-        recientes[clave] = ahora
-        return false
+        recientes.entries.removeAll { ahora - it.value > 60_000 }
+        if (resumen) {
+            if (recientes.containsKey("n|$clave")) return true
+            val antes = recientes.put("r|$clave", ahora)
+            return antes != null && ahora - antes < 15_000
+        }
+        // El resumen llegó primero y ya se mandó: esta es su copia (solo la primera)
+        if (recientes.remove("r|$clave") != null) { recientes["n|$clave"] = ahora; recientes["k|$llave|$clave"] = ahora; return true }
+        // La misma notificación, vuelta a mostrar por la app a los pocos segundos
+        val antes = recientes.put("k|$llave|$clave", ahora)
+        recientes["n|$clave"] = ahora
+        return antes != null && ahora - antes < 15_000
     }
 
     /** true si era una notificación de plata (y quedó para mandarse o ya se había mandado). */
@@ -82,9 +94,6 @@ class LectorService : NotificationListenerService() {
         if (!Filtro.pareceMovimiento(texto)) { Config.diagnosticar(this, paquete, if (resumen) "resumen_sin_plata" else "sin_plata"); return false }
         val app = nombreDeApp(paquete)
         Config.anotarApp(this, paquete, app)
-        // Algunos bancos mandan la compra como notificación "resumen" (de grupo) y a veces también como normal:
-        // se lee cualquiera de las dos, pero el mismo texto solo una vez en 5 minutos.
-        if (vistaHacePoco("$paquete|$texto")) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
         if (Config.apagada(this, paquete)) { Config.diagnosticar(this, paquete, "apagada", conPlata = true); return true }
         if (!Config.conectado(this)) { Config.diagnosticar(this, paquete, "sin_conectar", conPlata = true); return true }
 
@@ -93,6 +102,7 @@ class LectorService : NotificationListenerService() {
         if (System.currentTimeMillis() - cuando > DOS_DIAS) { Config.diagnosticar(this, paquete, "vieja", conPlata = true); return false }
         val id = sha256("$paquete|$cuando|$texto")
         if (Config.yaVista(this, id)) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
+        if (esCopia("$paquete|$texto", sbn.key.orEmpty(), resumen)) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
         Config.diagnosticar(this, paquete, "enviada", conPlata = true, enviada = true)
 
         Envio.encolar(

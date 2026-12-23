@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { sql } from './db';
 
 // Mismo contenido que db/schema.sql. Se ejecuta solo una vez por arranque del servidor,
@@ -154,10 +155,16 @@ const SENTENCIAS = [
     id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), dir TEXT NOT NULL, clase TEXT NOT NULL,
     monto INTEGER NOT NULL, fuente TEXT, banco TEXT, comercio TEXT, ref TEXT, cuenta_id INTEGER)`,
   `CREATE INDEX IF NOT EXISTS movimientos_auto_fecha ON movimientos_auto (fecha)`,
+  // Mensajes de Telegram ya atendidos (si Telegram reintenta, no se repite) y qué creó cada uno (si lo editas, se corrige)
+  `CREATE TABLE IF NOT EXISTS mensajes_bot (
+    id TEXT PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), estado TEXT NOT NULL DEFAULT 'procesando', ref TEXT)`,
   `ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS origen TEXT`,
   `ALTER TABLE compras_credito ADD COLUMN IF NOT EXISTS origen TEXT`,
   `ALTER TABLE transferencias ADD COLUMN IF NOT EXISTS origen TEXT`,
   `ALTER TABLE abonos ADD COLUMN IF NOT EXISTS origen TEXT`,
+  `CREATE INDEX IF NOT EXISTS ingresos_fecha_idx ON ingresos (fecha DESC)`,
+  `CREATE INDEX IF NOT EXISTS gastos_cuenta_idx ON gastos (cuenta_id, fecha DESC)`,
+  `CREATE INDEX IF NOT EXISTS abonos_deuda_idx ON abonos (deuda_id, fecha DESC)`,
   // Un gasto automático que ya confirmaste escribiéndolo (no se vuelve a unir con otro)
   `ALTER TABLE gastos ADD COLUMN IF NOT EXISTS confirmado BOOLEAN NOT NULL DEFAULT false`,
   // Categorías que crea el usuario, con su emoji y color
@@ -169,11 +176,26 @@ const SENTENCIAS = [
 
 let listo: Promise<void> | null = null;
 
-/** Crea o actualiza las tablas que falten. Seguro de llamar muchas veces. */
+/** Cambia cuando cambia cualquier sentencia: así se sabe si la base ya está al día. */
+const VERSION = createHash('sha256').update(SENTENCIAS.join(';')).digest('hex').slice(0, 24);
+
+/**
+ * Crea o actualiza las tablas que falten. Seguro de llamar muchas veces.
+ * Lo normal (la base ya está al día) cuesta una sola consulta pequeña al despertar el servidor.
+ * Si hay algo nuevo, van todas las sentencias juntas en una transacción: o quedan todas, o ninguna.
+ */
 export function asegurarEsquema(): Promise<void> {
   if (!listo) {
     listo = (async () => {
-      for (const s of SENTENCIAS) await sql().query(s);
+      const alDia = await sql()`SELECT 1 FROM ajustes WHERE clave = 'esquema' AND valor = ${VERSION}`.catch(() => []); // sin tabla: base nueva
+      if (alDia.length) return;
+      const q = sql();
+      await q.transaction([
+        // Si dos servidores despiertan a la vez, uno espera al otro en vez de chocar
+        q.query('SELECT pg_advisory_xact_lock(727401)'),
+        ...SENTENCIAS.map((x) => q.query(x)),
+        q.query(`INSERT INTO ajustes (clave, valor) VALUES ('esquema', $1) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`, [VERSION]),
+      ]);
     })().catch((e) => {
       listo = null; // reintenta en la próxima petición
       throw e;

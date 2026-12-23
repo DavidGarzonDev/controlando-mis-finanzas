@@ -73,8 +73,11 @@ export async function mePrestaron(texto: string): Promise<Respuesta | null> {
   persona = bonito(persona) || 'Alguien';
 
   const cuenta = mencionada?.c ?? cuentaPorDefecto(cs);
-  const id = await db.crearDeudaPersona({ persona, monto: m.monto, cuentaId: cuenta?.id ?? null, nota });
-  return tarjetaDeuda(id, cs.length >= 2 && !cuenta);
+  // Si esa plata ya había entrado sola desde la notificación, deja de ser ingreso: es plata que debes
+  const llego = await db.absorberAuto('entra', m.monto, ['ingreso'], { minutos: 720, cuentaId: mencionada?.c.id });
+  const cuentaId = mencionada?.c.id ?? llego?.cuentaId ?? cuenta?.id ?? null;
+  const id = await db.crearDeudaPersona({ persona, monto: m.monto, cuentaId, nota });
+  return tarjetaDeuda(id, cs.length >= 2 && !cuentaId);
 }
 
 async function tarjetaDeuda(id: number, preguntarCuenta: boolean): Promise<Respuesta> {
@@ -138,6 +141,9 @@ export async function pagarAPersona(texto: string): Promise<Respuesta | null> {
 async function aplicarPago(deudaId: number, monto: number, cuentaId: number | null): Promise<Respuesta> {
   const d = (await db.deudasPersonas()).find((x) => x.id === deudaId);
   if (!d) return '<i>Esa deuda ya no existe.</i>';
+  // Si el envío ya llegó solo desde el banco como gasto, se reemplaza por este pago
+  const llego = await db.absorberAuto('sale', monto, ['envio', 'transferencia']);
+  if (llego?.cuentaId) cuentaId = llego.cuentaId;
   const r = await db.pagarDeudaPersona(deudaId, monto, cuentaId);
   if (!r || !r.pagoId) return `Ya le habías pagado todo a <b>${esc(d.persona)}</b>.`;
   const cs = await db.cuentas();

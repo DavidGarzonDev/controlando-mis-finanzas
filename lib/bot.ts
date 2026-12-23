@@ -319,7 +319,18 @@ const YO = /^(yo|m[ií]|mi|conmigo|el que escribe)$/i;
  * La parte del mensaje que dice que la cuenta se divide, para quitarla antes de registrar:
  *  "almuerzo 60 mil entre 3", "cena 120 mil dividido entre juan, ana y yo", "taxi 18 mil a medias con laura".
  */
-export function sacarDivision(texto: string): { resto: string; personas: number; nombres: string[] } | null {
+export function sacarDivision(completo: string): { resto: string; personas: number; nombres: string[] } | null {
+  // "cena 120 mil entre 3 con nequi": la cuenta va después; se aparta para leer la división y se devuelve al mensaje
+  const cola = completo.match(/\s+(?:con|desde|por|en)\s+(?:mi\s+|la\s+|el\s+)?(?:cuenta\s+(?:de\s+)?)?((?:[^\s\d,]+\s?){1,2})\s*$/i);
+  const esCuenta = cola && (/^efectivo$/i.test(cola[1].trim()) || bancoEnTexto(cola[1]));
+  if (cola && esCuenta) {
+    const d = dividir(completo.slice(0, cola.index));
+    if (d) return { ...d, resto: `${d.resto}${cola[0]}` };
+  }
+  return dividir(completo);
+}
+
+function dividir(texto: string): { resto: string; personas: number; nombres: string[] } | null {
   const num = texto.match(/[\s,]+(?:(?:dividid[oa]s?|partid[oa]s?|la vaca|vaca)\s+)?entre\s+(\d{1,2}|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\s+personas)?\s*$/i);
   if (num) {
     const personas = Number(num[1]) || NUMEROS[num[1].toLowerCase()];
@@ -354,7 +365,7 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
   // "en monedas" o "en billetes" también es efectivo.
   const esEfectivo = /\b(efectivo|cash|monedas?|billetes?)\b/i.test(textoOriginal);
   if (esEfectivo) await db.cuentaEfectivo();
-  const todas = await db.cuentas();
+  const [todas, aprendidas] = await Promise.all([db.cuentas(), db.palabrasAprendidas()]);
   const efectivo = esEfectivo ? todas.find((c) => c.banco === 'efectivo') : undefined;
   const mencionada = cuentaDelTexto(textoOriginal, todas) ?? (efectivo ? { c: efectivo, resto: textoOriginal.replace(/\b(en\s+)?(monedas?|billetes?)\b/gi, ' ').replace(/\s+/g, ' ').trim() } : null);
   // Si no dices de qué cuenta: con una sola cuenta (o una principal) se usa esa; con varias, te pregunto con botones.
@@ -362,7 +373,6 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
   const cuenta = mencionada ?? (principal ? { c: principal, resto: textoOriginal } : null);
   const preguntar = !cuenta && todas.length >= 2;
   const texto = cuenta ? cuenta.resto : textoOriginal;
-  const aprendidas = await db.palabrasAprendidas();
   let dato = interpretar(texto, aprendidas);
   let usoIA = false;
 
@@ -399,7 +409,8 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
   const otroMonto = preguntaMonto ? (dato.monto === preguntaMonto.pesos ? preguntaMonto.mil : preguntaMonto.pesos) : null;
 
   if (dato.tipo === 'ingreso') {
-    const idIngreso = await db.insertarIngreso({ concepto: dato.concepto, monto: dato.monto, cuentaId });
+    const llego = await db.absorberAuto('entra', dato.monto, ['ingreso'], { cuentaId: mencionada ? cuentaId : null });
+    const idIngreso = await db.insertarIngreso({ concepto: dato.concepto, monto: dato.monto, cuentaId: mencionada ? cuentaId : llego?.cuentaId ?? cuentaId });
     if (otroMonto) await db.guardarDuda('ingreso', idIngreso, otroMonto);
     const t = await tarjetaIngreso(idIngreso);
     return t ?? 'Listo.';
@@ -407,10 +418,11 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
 
   const categoria = dato.categoria ?? 'Otros';
   // ¿Ya llegó solo desde la notificación del banco? Entonces no se duplica: le pongo tu nombre y tu categoría.
-  if (!division && !otroMonto) {
-    const auto = await db.gastoAutoSinConfirmar(dato.monto, 45);
+  if (!otroMonto) {
+    const auto = await db.gastoAutoSinConfirmar(dato.monto, 60, enDolares ? 0.05 : 0);
     if (auto) {
       await db.confirmarGastoAuto(auto.id, { concepto: dato.concepto, categoria, cuentaId });
+      if (division) await db.dividirGasto(auto.id, division.personas, division.nombres);
       const t = await tarjetaGasto(auto.id, { extra: [`<i>Ya lo tenía desde la notificación del banco (${esc(auto.concepto)}): le puse tu nombre en vez de anotarlo dos veces.</i>`] });
       return t ?? 'Listo.';
     }
@@ -424,16 +436,22 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
     extra.push(`💵 USD ${usdTxt} × ${pesos(Math.round(enDolares.trm.valor))} (TRM${enDolares.trm.fecha ? ` del ${enDolares.trm.fecha.split('-').reverse().join('/')}` : ''}). Si el banco te cobró otro valor, corrígelo en la app.`);
   }
   const nuevo = await db.gastoPorId(idGasto);
-  if (nuevo) extra.push(...(await alertasGasto(nuevo)));
+  const [alertas, retosListos] = await Promise.all([nuevo ? alertasGasto(nuevo) : [], retosParaAvisar()]);
+  extra.push(...alertas);
   if (cuenta?.c.banco === 'efectivo' && cuenta.c.saldo === 0) {
     extra.push('Lo anoté en tu <b>Efectivo</b>. ¿Cuánto tienes en la billetera? Dímelo así: <code>/saldo efectivo 100000</code>');
   }
-  for (const x of await retosParaAvisar()) {
+  for (const x of retosListos) {
     extra.push(x.estado === 'roto'
       ? `💔 Se rompió tu reto <b>${esc(x.nombre)}</b> (ibas ${x.cumplidos} de ${x.meta}). Vuelve a intentarlo con /reto`
       : `🏆 ¡Lograste tu reto <b>${esc(x.nombre)}</b>!`);
   }
-  const t = await tarjetaGasto(idGasto, { extra, usoIA });
+  const [t, parecido] = await Promise.all([tarjetaGasto(idGasto, { extra, usoIA }), otroMonto || division ? null : db.gastoAutoSinConfirmar(dato.monto, 18 * 60)]);
+  // Hace rato llegó solo uno por el mismo valor: no lo uno sin preguntar (pueden ser dos), pero lo dejo a un toque
+  if (t && parecido) {
+    const h = new Date(parecido.fecha).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' });
+    t.botones.push([{ texto: `Es el mismo de las ${h} (${parecido.concepto})`.slice(0, 60), dato: `um:${idGasto}:${parecido.id}` }]);
+  }
   return t ?? 'Listo.';
 }
 
@@ -486,6 +504,31 @@ export async function procesarBoton(dato: string): Promise<{ aviso: string; text
   if (m) {
     const r = await cambiarCategoria(Number(m[1]), m[2]);
     return conTarjeta(r ?? 'No encontré esa categoría', 'g', Number(m[1]));
+  }
+  m = dato.match(/^gc:(\d+):(\d+)$/);
+  if (m) {
+    const r = await db.gastoACredito(Number(m[1]), Number(m[2]));
+    if (!r) return { aviso: 'Ese gasto ya no existe', texto: '<i>Este movimiento ya no existe.</i>', botones: [] };
+    return {
+      aviso: 'Pasado a la tarjeta',
+      texto: `💳 <b>${esc(r.concepto)}</b> · ${pesos(r.monto)} con <b>${esc(r.tarjeta)}</b>\nLa plata volvió a tu cuenta. Debes en la tarjeta: <b>${pesos(r.saldo)}</b>.`,
+      botones: [[{ texto: 'Deshacer', dato: `ux:compra:${r.compraId}` }]],
+    };
+  }
+  m = dato.match(/^ef:(\d+):(\d+)$/);
+  if (m) {
+    const r = await db.gastoEsFijo(Number(m[1]), Number(m[2]));
+    if (!r) return { aviso: 'No se pudo: quizá ya estaba pagado', texto: undefined };
+    return { aviso: 'Listo', texto: `✓ <b>${esc(r.concepto)}</b> quedó pagado este mes (${pesos(r.monto)}). No lo cuento otra vez como gasto.`, botones: [] };
+  }
+  // Escribiste algo que ya había llegado solo hace rato: queda uno, con tu nombre
+  m = dato.match(/^um:(\d+):(\d+)$/);
+  if (m) {
+    const [mio, auto] = await Promise.all([db.gastoPorId(Number(m[1])), db.gastoPorId(Number(m[2]))]);
+    if (!mio || !auto) return { aviso: 'Uno de los dos ya no existe', texto: undefined };
+    await db.confirmarGastoAuto(auto.id, { concepto: mio.concepto, categoria: mio.categoria, cuentaId: mio.cuentaId });
+    await db.borrarGasto(mio.id);
+    return conTarjeta('Queda uno solo', 'g', auto.id);
   }
   m = dato.match(/^dv:(\d+)$/);
   if (m) return conTarjeta('¿Entre cuántos?', 'g', Number(m[1]), 'dividir');
@@ -729,7 +772,13 @@ async function marcarPagado(args: string, preguntarCuenta = true): Promise<Respu
   if (f && (!d || f.puntos >= d.puntos)) {
     const fijo = f.item;
     if (fijo.pagadoMes) return `<b>${esc(fijo.concepto)}</b> ya estaba marcado como pagado este mes.`;
-    await db.marcarFijo(fijo.id, true);
+    // ¿Ese pago ya llegó solo desde el banco? Se vuelve el gasto fijo, con la cuenta de la que salió
+    const llego = preguntarCuenta && fijo.monto > 0 ? await db.absorberAuto('sale', fijo.monto, ['gasto', 'envio'], { minutos: 720 }) : null;
+    await db.marcarFijo(fijo.id, true, undefined, llego?.cuentaId ?? null);
+    if (llego?.cuentaId) {
+      const c = cs.find((x) => x.id === llego.cuentaId);
+      return `✓ <b>${esc(fijo.concepto)}</b> (${pesos(fijo.monto)}) quedó pagado este mes. Salió de <b>${esc(c?.nombre ?? '')}</b>: ya lo había visto en la notificación del banco, no lo conté dos veces.`;
+    }
     return conCuentas(`✓ <b>${esc(fijo.concepto)}</b> (${pesos(fijo.monto)}) quedó pagado este mes.`, (c) => `pf:${fijo.id}:${c.id}`);
   }
   if (d) {
@@ -790,16 +839,16 @@ async function creditoDelMensaje(texto: string): Promise<Respuesta | null> {
   // Sin \b: después de una tilde ("compré", "pagué") \b no funciona en JavaScript.
   const esPago = /^(pagu[eé]|abon[eé])(?![\p{L}\d])/iu.test(texto);
   // Un pago de cuota o abono ("pagué la cuota de la AV Villas con bancolombia") no es una compra.
-  const esAbono = esPago && /\b(cuota|capital|abono)\b/i.test(texto);
+  // "pagué 200 mil A la tarjeta nu" también es un pago; "pagué CON la tarjeta" es una compra.
+  const esAbono = esPago && (/\b(cuota|capital|abono)\b/i.test(texto) || /(?<![\p{L}\d])(?:a|de)\s+(?:la\s+|mi\s+)?(?:tarjeta|t\.?c\.?|cr[eé]dito)(?![\p{L}\d])/iu.test(texto) && !/\bcon\s+(?:la\s+|mi\s+)?(?:tarjeta|t\.?c\.?|cr[eé]dito)/iu.test(texto));
   const esCompra = !esAbono && (/(?<![\p{L}\d])(compr[\p{L}]*|hice|gast[eé])(?![\p{L}\d])/iu.test(texto) || esPago) && (mencionaTarjeta || /\bcon\b/i.test(texto));
   if (!mencionaTarjeta && !bancoEnTexto(texto) && !(esPago && /\bcuota\b/i.test(texto))) return null;
 
   // "...con bancolombia" al final dice de qué cuenta salió la plata: no es el crédito.
   const partes = texto.split(/\s(?:con|desde)\s(?=(?:la |el |mi )?(?:cuenta|ahorros|nequi|daviplata|efectivo|bancolombia|dale|movii|uala|lulo|nu|av villas|avvillas|banco))/i);
-  const cs = await db.cuentas();
+  const [cs, ds] = await Promise.all([db.cuentas(), db.deudas()]);
   const pagoDesde = esPago && partes.length > 1 ? cuentaDelTexto(partes.slice(1).join(' '), cs) : null;
   const textoCredito = pagoDesde ? partes[0] : texto;
-  const ds = await db.deudas();
   const d = encontrarCredito(textoCredito, ds);
   // Sin decir "tarjeta" o "crédito", si el banco coincide con una cuenta débito, es un gasto normal desde esa cuenta.
   if (d && !mencionaTarjeta && !esPago && cuentaDelTexto(texto, cs)) return null;
@@ -814,20 +863,24 @@ async function creditoDelMensaje(texto: string): Promise<Respuesta | null> {
   if (esCompra && !(esPago && pagoDesde)) return compraConTarjeta(texto, d);
   if (esPago) {
     const m = extraerMonto(texto.replace(RE_CUOTAS, ' '));
-    const desde = pagoDesde?.c.id ?? null;
-    const sufijo = pagoDesde ? `\nSalió de <b>${esc(pagoDesde.c.nombre)}</b> · queda ${pesos(pagoDesde.c.saldo - (m?.monto ?? d.faltaMes))}.` : '';
+    // Si el pago ya había llegado solo desde el banco, se reemplaza (y se sabe de qué cuenta salió)
+    const llego = m || d.faltaMes > 0 ? await db.absorberAuto('sale', m?.monto ?? d.faltaMes, ['pago_tarjeta', 'envio'], { cuentaId: pagoDesde?.c.id }) : null;
+    const [cuentas, deudasYa] = llego ? await Promise.all([db.cuentas(), db.deudas()]) : [cs, ds];
+    const faltaMes = deudasYa.find((x) => x.id === d.id)?.faltaMes ?? d.faltaMes;
+    const salio = cuentas.find((c) => c.id === (pagoDesde?.c.id ?? llego?.cuentaId)) ?? null;
+    const desde = salio?.id ?? null;
+    const sufijo = salio ? `\nSalió de <b>${esc(salio.nombre)}</b> · queda ${pesos(salio.saldo - (m?.monto ?? faltaMes))}.` : '';
     // Sin decir de dónde salió la plata: se pregunta con botones (si no, lo libre del mes queda inflado)
     const conCuenta = (txt: string, abonoId?: number): Respuesta =>
-      !pagoDesde && abonoId && cs.length
+      !salio && abonoId && cs.length
         ? { texto: `${txt}\n\n¿De qué cuenta salió la plata?`, botones: [...filas(cs.slice(0, 9).map((c) => ({ texto: c.nombre, dato: `pa:${abonoId}:${c.id}` })), 3), [{ texto: 'No descontar', dato: 'nd' }]] }
         : txt;
     if (m && !/\bcuota\b/i.test(texto)) {
       const nueva = await db.abonarDeudaPorId(d.id, m.monto, desde, /\bcapital\b/i.test(texto) ? 'capital' : 'cuota');
       return conCuenta(`✓ Pago de ${pesos(m.monto)} a <b>${esc(d.nombre)}</b>. Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`, nueva?.abonoId);
     }
-    const falta = d.faltaMes;
-    if (falta <= 0) return `La cuota de <b>${esc(d.nombre)}</b> ya estaba pagada este mes.`;
-    const monto = m?.monto ?? falta;
+    if (faltaMes <= 0) return `La cuota de <b>${esc(d.nombre)}</b> ya estaba pagada este mes.`;
+    const monto = m?.monto ?? faltaMes;
     const nueva = await db.abonarDeudaPorId(d.id, monto, desde);
     return conCuenta(`✓ Cuota de <b>${esc(d.nombre)}</b> pagada (${pesos(monto)}). Saldo nuevo: <b>${pesos(nueva?.saldo ?? 0)}</b>${textoCupo(d, nueva?.saldo)}${sufijo}`, nueva?.abonoId);
   }
@@ -857,6 +910,7 @@ async function compraConTarjeta(texto: string, credito?: db.Deuda): Promise<stri
   const concepto = palabras.join(' ').replace(/^\W+|\W+$/g, '');
   const bonito = concepto ? concepto.charAt(0).toUpperCase() + concepto.slice(1) : 'Compra';
 
+  await db.absorberAuto('sale', m.monto, ['gasto', 'compra']);
   const r = await db.registrarCompraCredito(d.id, { concepto: bonito, monto: m.monto, cuotas });
   if (!r) return 'No pude registrar la compra. Intenta otra vez.';
   const lineas = [
@@ -960,6 +1014,16 @@ function cuentaDelTexto(texto: string, cs: db.Cuenta[]): { c: db.Cuenta; resto: 
   return { c: mejor.c, resto: texto };
 }
 
+/**
+ * Lo que escribes puede haber llegado antes solo, desde los avisos de tus bancos (el de donde sale y el que recibe).
+ * Se quita el automático (vale lo que tú dices) para que no quede dos veces. true si había algo.
+ */
+async function quitarTransferenciaAuto(monto: number, desdeId: number, haciaId: number): Promise<boolean> {
+  const sale = await db.absorberAuto('sale', monto, ['envio', 'transferencia'], { cuentaId: desdeId });
+  const entra = await db.absorberAuto('entra', monto, ['ingreso', 'transferencia'], { cuentaId: haciaId });
+  return Boolean(sale || entra);
+}
+
 async function transferirCuentas(args: string, natural = false): Promise<string> {
   const m = extraerMonto(args);
   const partes = args.match(/\b(?:de|desde)\s+(.+?)\s+(?:a|al|para)\s+(.+)$/i);
@@ -971,6 +1035,11 @@ async function transferirCuentas(args: string, natural = false): Promise<string>
   const hacia = cuentaDelTexto(partes[2].replace(/[\d.,$]+\s*(mil|k)?/gi, ' '), cs);
   if (!desde || !hacia || desde.c.id === hacia.c.id) {
     return natural ? '' : `No encontré esas dos cuentas. Tienes: ${cs.map((c) => esc(c.nombre)).join(', ') || 'ninguna'}.`;
+  }
+  if (await quitarTransferenciaAuto(m.monto, desde.c.id, hacia.c.id)) {
+    const frescas = await db.cuentas();
+    desde.c = frescas.find((c) => c.id === desde.c.id) ?? desde.c;
+    hacia.c = frescas.find((c) => c.id === hacia.c.id) ?? hacia.c;
   }
   await db.transferir({ desdeId: desde.c.id, haciaId: hacia.c.id, monto: m.monto });
   const aviso = desde.c.saldo - m.monto < 0 ? `\n⚠️ ${esc(desde.c.nombre)} quedó en negativo: revisa su saldo con /saldo.` : '';
@@ -1048,7 +1117,15 @@ async function retiroOConsignacion(args: string, tipo: 'retiro' | 'consignacion'
     const ej = tipo === 'retiro' ? '<code>retiré 100 mil de nequi</code>' : '<code>consigné 50 mil en bancolombia</code>';
     return `Escríbelo así: ${ej}. Tus cuentas: ${cs.map((c) => esc(c.nombre)).join(', ') || 'ninguna todavía'}.`;
   }
-  const [desde, hacia] = tipo === 'retiro' ? [cuenta.c, efectivo] : [efectivo, cuenta.c];
+  let [desde, hacia] = tipo === 'retiro' ? [cuenta.c, efectivo] : [efectivo, cuenta.c];
+  const llego = tipo === 'retiro'
+    ? await db.absorberAuto('sale', m.monto, ['retiro'], { cuentaId: cuenta.c.id })
+    : await db.absorberAuto('entra', m.monto, ['ingreso'], { cuentaId: cuenta.c.id });
+  if (llego) {
+    const frescas = await db.cuentas();
+    desde = frescas.find((c) => c.id === desde.id) ?? desde;
+    hacia = frescas.find((c) => c.id === hacia.id) ?? hacia;
+  }
   await db.transferir({ desdeId: desde.id, haciaId: hacia.id, monto: m.monto, nota: tipo === 'retiro' ? 'Retiro' : 'Consignación' });
   const aviso = desde.saldo - m.monto < 0 ? `\n⚠️ ${esc(desde.nombre)} quedó en negativo: revisa su saldo con /saldo.` : '';
   const mensaje = tipo === 'retiro'
@@ -1085,6 +1162,11 @@ async function envioAPersona(texto: string): Promise<Respuesta | null> {
   // Si después del "a…" nombras OTRA cuenta tuya ("a la cuenta de nu", "a nequi"), es una transferencia entre tus cuentas.
   const destino = despues ? cuentaDelTexto(despues, cs.filter((c) => c.id !== origen.c.id)) : null;
   if (destino && !meDioEfectivo) {
+    if (await quitarTransferenciaAuto(m.monto, origen.c.id, destino.c.id)) {
+      const frescas = await db.cuentas();
+      origen.c = frescas.find((c) => c.id === origen.c.id) ?? origen.c;
+      destino.c = frescas.find((c) => c.id === destino.c.id) ?? destino.c;
+    }
     await db.transferir({ desdeId: origen.c.id, haciaId: destino.c.id, monto: m.monto });
     const aviso = origen.c.saldo - m.monto < 0 ? `\n⚠️ ${esc(origen.c.nombre)} quedó en negativo: revisa su saldo con /saldo.` : '';
     return `🔁 Pasaste ${pesos(m.monto)} de <b>${esc(origen.c.nombre)}</b> (${pesos(origen.c.saldo - m.monto)}) a <b>${esc(destino.c.nombre)}</b> (${pesos(destino.c.saldo + m.monto)}).\nNo cuenta como gasto: solo cambiaste de bolsillo.${aviso}`;
@@ -1100,6 +1182,7 @@ async function envioAPersona(texto: string): Promise<Respuesta | null> {
     .trim();
 
   if (meDioEfectivo) {
+    if (await db.absorberAuto('sale', m.monto, ['envio', 'transferencia'], { cuentaId: origen.c.id })) origen.c = (await db.cuentas()).find((c) => c.id === origen.c.id) ?? origen.c;
     const efectivo = await db.cuentaEfectivo();
     await db.transferir({ desdeId: origen.c.id, haciaId: efectivo.id, monto: m.monto, nota: quien ? `Cambio con ${quien}` : 'Cambio a efectivo' });
     return `💱 Le mandaste ${pesos(m.monto)}${quien ? ` a ${esc(quien)}` : ''} por <b>${esc(origen.c.nombre)}</b> y te lo dieron en efectivo.\n${esc(origen.c.nombre)}: ${pesos(origen.c.saldo - m.monto)} · Efectivo: <b>${pesos(efectivo.saldo + m.monto)}</b>\nNo cuenta como gasto: solo cambiaste de bolsillo.`;
@@ -1107,7 +1190,10 @@ async function envioAPersona(texto: string): Promise<Respuesta | null> {
 
   const via = /\b(llave|bre-?b)\b/i.test(texto) ? ' (llave)' : '';
   const concepto = quien ? `Envío a ${quien}` : 'Envío';
-  const id = await db.insertarGasto({ concepto: `${concepto}${via}`, monto: m.monto, categoria: 'Otros', origen: 'telegram', texto, cuentaId: origen.c.id });
+  // Si el envío ya llegó solo desde el banco, le pongo tu nombre en vez de anotarlo otra vez
+  const auto = await db.gastoAutoSinConfirmar(m.monto, 60, 0, true);
+  if (auto) await db.confirmarGastoAuto(auto.id, { concepto: `${concepto}${via}`, categoria: 'Otros', cuentaId: origen.c.id });
+  const id = auto?.id ?? await db.insertarGasto({ concepto: `${concepto}${via}`, monto: m.monto, categoria: 'Otros', origen: 'telegram', texto, cuentaId: origen.c.id });
   const t = await tarjetaGasto(id, { extra: ['<i>¿Te lo van a devolver? Toca <b>Es préstamo</b> y queda en "Te deben" en vez de gasto.</i>'] });
   return t ?? `📤 ${esc(concepto)}${via}: ${pesos(m.monto)}`;
 }
@@ -1140,7 +1226,7 @@ async function prestar(texto: string): Promise<Respuesta | null> {
   const nombre = persona ? persona[0].toUpperCase() + persona.slice(1, 60) : 'Alguien';
 
   // Si el envío ya llegó solo desde la notificación del banco, ese gasto se vuelve el préstamo (no se duplica)
-  const auto = await db.gastoAutoSinConfirmar(m.monto, 45);
+  const auto = await db.gastoAutoSinConfirmar(m.monto, 60, 0, true);
   const yaLlego = Boolean(auto && /^(Envío a|Transferencia)/.test(auto.concepto));
   const id = yaLlego
     ? (await db.convertirEnPrestamo(auto!.id, nombre))!
@@ -1191,6 +1277,9 @@ async function cobrar(texto: string): Promise<Respuesta | null> {
 }
 
 async function textoCobro(prestamoId: number, monto: number, cuentaId: number | null): Promise<string> {
+  // Si esa plata ya había entrado sola desde la notificación, se quita ese ingreso: es tu préstamo volviendo
+  const llego = await db.absorberAuto('entra', monto, ['ingreso'], { minutos: 720, cuentaId });
+  if (!cuentaId) cuentaId = llego?.cuentaId ?? null;
   const r = await db.pagarPrestamo(prestamoId, monto, cuentaId);
   const p = (await db.prestamos()).find((x) => x.id === prestamoId);
   if (!r || !p) return 'Ese préstamo ya no existe.';

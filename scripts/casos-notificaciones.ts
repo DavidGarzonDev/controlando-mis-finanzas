@@ -51,6 +51,48 @@ const C: [string, string, E][] = [
   ['Tu factura de $89.900 vence mañana', 'Claro', { tipo: null }],
   ['Tu saldo es $1.250.000', 'Bancolombia', { tipo: null }],
   ['Tu pago programado para el 15 por $90.000', 'Bancolombia', { tipo: null }],
+  // --- Compras de verdad que traen palabras "peligrosas"
+  ['Pagaste $15.000 con código QR en PANADERIA LA 14', 'Nequi Colombia', { tipo: 'gasto', monto: 15000, comercio: 'Panaderia La 14' }],
+  ['Compraste $32.000 en ARA. Código de aprobación 884213', 'Bancolombia', { tipo: 'gasto', monto: 32000, comercio: 'Ara' }],
+  ['Compra aprobada por $20.000 en D1. Si no fuiste tú, cambia tu clave y no compartas tus datos', 'Nubank', { tipo: 'gasto', monto: 20000, comercio: 'D1' }],
+  ['Compraste $27.000 en OXXO. Recuerda que puedes diferir tu compra', 'RappiPay', { tipo: 'gasto', monto: 27000, comercio: 'Oxxo' }],
+  ['Compra por $45.000 en RAPPI. Cupo disponible $1.200.000', 'RappiCard', { tipo: 'gasto', monto: 45000, comercio: 'Rappi' }],
+  ['Saldo disponible $480.000. Compraste $20.000 en D1', 'Bancolombia', { tipo: 'gasto', monto: 20000, comercio: 'D1' }],
+  ['Pagaste $20.000 en D1. Recibiste 50 puntos Colombia', 'Bancolombia', { tipo: 'gasto', monto: 20000, comercio: 'D1' }],
+  ['Pagaste la solicitud de pago de Juan por $12.000', 'Nequi Colombia', { tipo: 'gasto', monto: 12000 }],
+  // --- Códigos con monto: nunca
+  ['Usa 493021 para aprobar tu compra por $50.000 en RAPPI', 'Mensajes', { tipo: null }],
+  ['Bancolombia: 771203 es tu clave dinámica para la transferencia por $300.000', 'Mensajes', { tipo: null }],
+  ['Tu código es 9921. Compra por $80.000 en MERCADOLIBRE. No lo compartas', 'Mensajes', { tipo: null }],
+  ['Recibiste un código 839201 para tu compra por $50.000', 'Mensajes', { tipo: null }],
+  ['Clave dinámica: 445 120. Pago por $90.000 a EPM', 'Bancolombia', { tipo: null }],
+  // --- Plata que entra, dicha de otras formas
+  ['Bancolombia le informa recepcion transferencia de JUAN PEREZ por $50,000 en la cuenta *4821. 23/12/2026', 'Mensajes', { tipo: 'ingreso', monto: 50000, comercio: 'Juan Perez', ultimos4: '4821' }],
+  ['Bancolombia le informa consignacion por $200.000 en CORRESPONSAL en su cuenta *4821', 'Mensajes', { tipo: 'ingreso', monto: 200000 }],
+  ['Te abonaron $90.000 a tu cuenta', 'Davivienda', { tipo: 'ingreso', monto: 90000 }],
+  ['Recargaste tu Nequi con $50.000', 'Nequi Colombia', { tipo: 'ingreso', monto: 50000 }],
+  ['Recarga exitosa por $10.000 a tu celular 3001234567 Claro', 'Nequi Colombia', { tipo: 'gasto', monto: 10000 }],
+  // --- Comercios
+  ['Compraste $38.000 en EL CORRAL el 23/12/2026 a las 13:20', 'Bancolombia', { tipo: 'gasto', monto: 38000, comercio: 'El Corral' }],
+  ['Pagaste $41.000 en RESTAURANTE EL CIELO', 'Nequi Colombia', { tipo: 'gasto', monto: 41000, comercio: 'Restaurante El Cielo' }],
+  ['Compraste $25.000 en CREPES CON AMOR con tu T.Deb *1234', 'Bancolombia', { tipo: 'gasto', monto: 25000, comercio: 'Crepes Con Amor' }],
+  ['Compra por $60.000 en MERCADO PAGO*TIENDA LUZ con tu tarjeta *2233', 'BBVA Colombia', { tipo: 'gasto', monto: 60000, comercio: 'Tienda Luz' }],
+  ['Compraste $19.900 en BOLD*CAFE DEL PARQUE', 'Bancolombia', { tipo: 'gasto', monto: 19900, comercio: 'Cafe Del Parque' }],
+  // --- Montos escritos de otras formas
+  ['Compraste 45.000 COP en FALABELLA', 'BBVA Colombia', { tipo: 'gasto', monto: 45000, comercio: 'Falabella' }],
+  ['Compraste COP45.000,00 en FALABELLA', 'BBVA Colombia', { tipo: 'gasto', monto: 45000, comercio: 'Falabella' }],
+  ['Compra aprobada por $1,250,000.00 en ALKOSTO', 'Davivienda', { tipo: 'gasto', monto: 1250000, comercio: 'Alkosto' }],
+  // --- Parecen un movimiento y no lo son
+  ['Recibiste una solicitud para aprobar tu compra por $50.000', 'Bancolombia', { tipo: null }],
+  ['Recibiste un bono de $20.000 para tu próxima compra', 'Rappi', { tipo: null }],
+  ['Claro: tu factura por $89.900 está lista. Realiza tu pago por $89.900 antes del 10', 'Mensajes', { tipo: null }],
+  ['Por cada compra de $50.000 participa en el sorteo', 'Bancolombia', { tipo: null }],
+  ['Tienes una solicitud de pago por $20.000 de Juan', 'Nequi Colombia', { tipo: null }],
+  ['Pagaste tu factura de Claro por $89.900', 'Nequi Colombia', { tipo: 'gasto', monto: 89900 }],
+  ['Pago exitoso factura EPM por $132.450', 'Daviplata', { tipo: 'gasto', monto: 132450 }],
+  // --- Rechazos con devolución
+  ['Tu compra en AMAZON no fue aprobada. Valor $120.000', 'Nubank', { tipo: null }],
+  ['Transferencia fallida por $30.000. No se realizó ningún cobro', 'Nequi Colombia', { tipo: null }],
 ];
 let ok = 0;
 for (const [t, app, e] of C) {
