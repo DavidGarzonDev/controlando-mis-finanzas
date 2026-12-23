@@ -50,6 +50,26 @@ object Config {
         val p = prefs(c)
         p.edit().putLong("ultima_notificacion", System.currentTimeMillis()).putLong("notificaciones_vistas", p.getLong("notificaciones_vistas", 0) + 1).apply()
     }
+    /** Por app: cuántas notificaciones vio, cuántas con plata, cuántas mandó y por qué no mandó la última. */
+    @Synchronized
+    fun diagnosticar(c: Context, paquete: String, motivo: String, conPlata: Boolean = false, enviada: Boolean = false) {
+        val o = try { JSONObject(prefs(c).getString("diagnostico", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val d = o.optJSONObject(paquete) ?: JSONObject()
+        d.put("vistas", d.optInt("vistas") + 1)
+        if (conPlata) d.put("plata", d.optInt("plata") + 1)
+        if (enviada) d.put("enviadas", d.optInt("enviadas") + 1)
+        d.put("motivo", motivo).put("ultima", System.currentTimeMillis())
+        o.put(paquete, d)
+        // Solo las 40 apps más recientes
+        if (o.length() > 40) {
+            val vieja = o.keys().asSequence().minByOrNull { o.optJSONObject(it)?.optLong("ultima") ?: 0L }
+            if (vieja != null) o.remove(vieja)
+        }
+        prefs(c).edit().putString("diagnostico", o.toString()).apply()
+    }
+
+    fun diagnostico(c: Context): JSONObject = try { JSONObject(prefs(c).getString("diagnostico", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+
     fun ultimaNotificacion(c: Context): Long = prefs(c).getLong("ultima_notificacion", 0)
     fun notificacionesVistas(c: Context): Long = prefs(c).getLong("notificaciones_vistas", 0)
 

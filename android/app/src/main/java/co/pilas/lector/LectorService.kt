@@ -58,25 +58,42 @@ class LectorService : NotificationListenerService() {
         return n
     }
 
+    /** Texto de notificaciones "resumen" y normales leídas hace poco: una compra que llega en las dos se manda una vez. */
+    private val recientes = HashMap<String, Long>()
+
+    private fun vistaHacePoco(clave: String): Boolean {
+        val ahora = System.currentTimeMillis()
+        recientes.entries.removeAll { ahora - it.value > 5 * 60_000 }
+        if (recientes.containsKey(clave)) return true
+        recientes[clave] = ahora
+        return false
+    }
+
     /** true si era una notificación de plata (y quedó para mandarse o ya se había mandado). */
     private fun leer(sbn: StatusBarNotification): Boolean {
         val paquete = sbn.packageName ?: return false
-        if (paquete == packageName || Filtro.esChat(paquete)) return false
+        if (paquete == packageName) return false
+        if (Filtro.esChat(paquete)) { Config.diagnosticar(this, paquete, "chat"); return false }
         val n = sbn.notification ?: return false
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
-        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return false
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) { Config.diagnosticar(this, paquete, "fija"); return false }
+        val resumen = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
 
         val texto = textoDe(n.extras)
-        if (!Filtro.pareceMovimiento(texto)) return false
+        if (!Filtro.pareceMovimiento(texto)) { Config.diagnosticar(this, paquete, if (resumen) "resumen_sin_plata" else "sin_plata"); return false }
         val app = nombreDeApp(paquete)
         Config.anotarApp(this, paquete, app)
-        if (Config.apagada(this, paquete) || !Config.conectado(this)) return true
+        // Algunos bancos mandan la compra como notificación "resumen" (de grupo) y a veces también como normal:
+        // se lee cualquiera de las dos, pero el mismo texto solo una vez en 5 minutos.
+        if (vistaHacePoco("$paquete|$texto")) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
+        if (Config.apagada(this, paquete)) { Config.diagnosticar(this, paquete, "apagada", conPlata = true); return true }
+        if (!Config.conectado(this)) { Config.diagnosticar(this, paquete, "sin_conectar", conPlata = true); return true }
 
         // Id estable: la misma notificación mostrada otra vez tiene el mismo id; dos compras iguales, no.
         val cuando = if (n.`when` > 0) n.`when` else sbn.postTime
-        if (System.currentTimeMillis() - cuando > DOS_DIAS) return false
+        if (System.currentTimeMillis() - cuando > DOS_DIAS) { Config.diagnosticar(this, paquete, "vieja", conPlata = true); return false }
         val id = sha256("$paquete|$cuando|$texto")
-        if (Config.yaVista(this, id)) return true
+        if (Config.yaVista(this, id)) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
+        Config.diagnosticar(this, paquete, "enviada", conPlata = true, enviada = true)
 
         Envio.encolar(
             this,
@@ -91,13 +108,33 @@ class LectorService : NotificationListenerService() {
         return true
     }
 
-    /** Título + texto completo. Los SMS y correos traen el remitente en el título ("Bancolombia"). */
+    /**
+     * Título + texto completo. Los SMS y correos traen el remitente en el título ("Bancolombia").
+     * Si el texto normal no trae la plata, se mira también el texto largo, las líneas (estilo bandeja)
+     * y el último mensaje (estilo chat de los SMS).
+     */
     private fun textoDe(extras: Bundle): String {
-        val titulo = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val cuerpo = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
-            ?.toString().orEmpty().trim()
-        return listOf(titulo, cuerpo).filter { it.isNotEmpty() }.distinct().joinToString(": ").replace(Regex("\\s+"), " ")
+        fun cs(k: String) = extras.getCharSequence(k)?.toString().orEmpty().trim()
+        val titulo = cs(Notification.EXTRA_TITLE).ifEmpty { cs(Notification.EXTRA_TITLE_BIG) }
+        val partes = mutableListOf(cs(Notification.EXTRA_BIG_TEXT).ifEmpty { cs(Notification.EXTRA_TEXT) })
+        extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.lastOrNull()?.let { partes += it.toString().trim() }
+        try {
+            @Suppress("DEPRECATION")
+            val mensajes = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            (mensajes?.lastOrNull() as? Bundle)?.getCharSequence("text")?.let { partes += it.toString().trim() }
+        } catch (_: Exception) {}
+        val cuerpo = partes.filter { it.isNotEmpty() }.distinct()
+        val base = (listOf(titulo) + cuerpo.take(1)).filter { it.isNotEmpty() }.distinct().joinToString(": ")
+        if (Filtro.pareceMovimiento(base) || cuerpo.size < 2) return limpiar(base)
+        // El texto normal no traía la plata: se prueba con las otras partes
+        for (otra in cuerpo.drop(1)) {
+            val t = listOf(titulo, otra).filter { it.isNotEmpty() }.joinToString(": ")
+            if (Filtro.pareceMovimiento(t)) return limpiar(t)
+        }
+        return limpiar(base)
     }
+
+    private fun limpiar(t: String) = t.replace(Regex("\\s+"), " ").trim()
 
     private fun nombreDeApp(paquete: String): String = try {
         val info = if (Build.VERSION.SDK_INT >= 33) {

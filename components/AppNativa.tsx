@@ -28,6 +28,8 @@ export type EstadoApp = {
   bloqueo: boolean; bloqueoDisponible: boolean;
   /** Android tiene conectado el lector (le está pasando las notificaciones). Ausente en versiones viejas de la app. */
   escuchando?: boolean; vistas?: number; ultimaVista?: number; fabricante?: string;
+  /** Por app: cuántas notificaciones vio, cuántas con plata, cuántas mandó y qué pasó con la última (nunca el texto). */
+  diagnostico?: { paquete: string; nombre: string; vistas: number; plata?: number; enviadas?: number; motivo: string; ultima: number }[];
   apps: { paquete: string; nombre: string; activa: boolean }[];
   historial: { fecha: number; app: string; resumen: string; estado: string }[];
 };
@@ -73,6 +75,18 @@ async function activar(e: EstadoApp): Promise<string | null> {
   if (!e.permiso) app.abrirPermiso();
   return null;
 }
+
+const MOTIVOS: Record<string, string> = {
+  enviada: 'la mandó a tu Pilas',
+  sin_plata: 'no traía plata',
+  resumen_sin_plata: 'resumen sin plata',
+  repetida: 'repetida, no se duplicó',
+  apagada: 'apagaste esta app',
+  sin_conectar: 'falta activar el registro',
+  vieja: 'era de hace más de 2 días',
+  chat: 'es un chat, se ignora',
+  fija: 'notificación fija, se ignora',
+};
 
 const ESTADOS: Record<string, string> = {
   registrado: 'Registrado',
@@ -183,6 +197,26 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
             ))}
           </ul>
           <p className="sub">Apaga las que no sean de tus bancos.</p>
+        </details>
+      )}
+
+      {e.diagnostico && e.diagnostico.length > 0 && (
+        <details className="celular-apps">
+          <summary>Lo que ve Pilas en cada app</summary>
+          <ul className="conexion-lista">
+            {e.diagnostico.map((d) => (
+              <li key={d.paquete}>
+                <span>
+                  <b>{d.nombre}</b>
+                  <small>
+                    {d.vistas} {d.vistas === 1 ? 'notificación' : 'notificaciones'} · {d.plata ?? 0} con plata · {d.enviadas ?? 0} mandadas
+                    {' · '}la última {hace(d.ultima)}: {MOTIVOS[d.motivo] ?? d.motivo}
+                  </small>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="sub">Solo se cuentan; el texto de tus notificaciones no se guarda ni sale del celular si no es de plata.</p>
         </details>
       )}
 

@@ -44,6 +44,7 @@ class Puente(private val act: MainActivity) {
             .put("ultimaVista", Config.ultimaNotificacion(c))
             .put("lectorDesde", Config.lectorConectado(c))
             .put("fabricante", Build.MANUFACTURER.lowercase())
+            .put("diagnostico", diagnostico(c))
             .put("bloqueo", Config.bloqueo(c))
             .put("bloqueoDisponible", bloqueoDisponible(c))
             .put("apps", apps)
@@ -151,6 +152,21 @@ class Puente(private val act: MainActivity) {
             if (r?.codigo == 401) Config.marcarErrorLlave(act, "Esa llave ya no existe. Activa el registro otra vez.")
             act.avisarPagina("pilas-prueba", detalle)
         }.start()
+    }
+
+    private fun diagnostico(c: Context): JSONArray {
+        val d = Config.diagnostico(c)
+        val lista = d.keys().asSequence().map { p -> p to d.getJSONObject(p) }.sortedByDescending { it.second.optLong("ultima") }.take(15)
+        val out = JSONArray()
+        val pm = c.packageManager
+        for ((paquete, x) in lista) {
+            val nombre = try {
+                @Suppress("DEPRECATION")
+                pm.getApplicationLabel(pm.getApplicationInfo(paquete, 0)).toString()
+            } catch (_: Exception) { paquete }
+            out.put(JSONObject(x.toString()).put("paquete", paquete).put("nombre", nombre))
+        }
+        return out
     }
 
     companion object {
