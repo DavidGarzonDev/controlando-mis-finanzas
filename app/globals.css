@@ -2839,3 +2839,4 @@ a.entrar-btn { text-decoration: none; }
 .aviso-lector p { margin: 4px 0; color: var(--tinta-2); font-size: 0.9rem; }
 .aviso-lector ol { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 .aviso-lector .enlace { text-align: left; }
+.actualizaciones { display: grid; gap: 6px; justify-items: start; margin-top: 6px; }

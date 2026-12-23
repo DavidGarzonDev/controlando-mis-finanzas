@@ -20,6 +20,9 @@ type AppPilas = {
   pintar(): void;
   probar(): void;
   leerActuales?(): number;
+  permitirActualizaciones?(): void;
+  buscarActualizacion?(): void;
+  instalarActualizacion?(): boolean;
   reiniciarLector?(): void;
   abrirInicioAutomatico?(): void;
 };
@@ -29,6 +32,8 @@ export type EstadoApp = {
   /** Android tiene conectado el lector (le está pasando las notificaciones). Ausente en versiones viejas de la app. */
   escuchando?: boolean; vistas?: number; ultimaVista?: number; fabricante?: string;
   /** Por app: cuántas notificaciones vio, cuántas con plata, cuántas mandó y qué pasó con la última (nunca el texto). */
+  versionCodigo?: number;
+  actualizacion?: { puedeInstalar: boolean; publicada: number; descargada: boolean };
   diagnostico?: { paquete: string; nombre: string; vistas: number; plata?: number; enviadas?: number; motivo: string; ultima: number }[];
   apps: { paquete: string; nombre: string; activa: boolean }[];
   historial: { fecha: number; app: string; resumen: string; estado: string }[];
@@ -251,9 +256,44 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
             <X size={14} aria-hidden /> Apagar el registro automático
           </button>
         )}
+        <Actualizaciones e={e} app={app} avisar={avisar} refrescar={refrescar} />
         <small className="sub">Pilas para Android {e.version} · {e.modelo}</small>
       </div>
     </article>
+  );
+}
+
+/** La app se actualiza sola: permiso de una vez, estado y "buscar ahora". */
+function Actualizaciones({ e, app, avisar, refrescar }: { e: EstadoApp; app: AppPilas; avisar: (m: string) => void; refrescar: () => void }) {
+  const [buscando, setBuscando] = useState(false);
+  useEffect(() => {
+    const al = (ev: Event) => {
+      const d = (ev as CustomEvent<{ lista: boolean; publicada: number }>).detail;
+      setBuscando(false);
+      avisar(d.lista ? 'Hay una versión nueva: se instala cuando salgas de la app' : 'Ya tienes la última versión');
+      refrescar();
+    };
+    window.addEventListener('pilas-actualizacion', al);
+    return () => window.removeEventListener('pilas-actualizacion', al);
+  }, [avisar, refrescar]);
+  if (!e.actualizacion || !app.buscarActualizacion) return null;
+  const a = e.actualizacion;
+  return (
+    <div className="actualizaciones">
+      {!a.puedeInstalar ? (
+        <>
+          <p className="nota"><b>Actualizaciones automáticas:</b> dale permiso a Pilas una sola vez para instalar sus propias versiones nuevas (solo instala las firmadas con su misma llave).</p>
+          <button className="btn chico primario" onClick={() => app.permitirActualizaciones?.()}>Activar actualizaciones automáticas</button>
+        </>
+      ) : a.descargada ? (
+        <>
+          <p className="nota"><b>Versión nueva lista.</b> Se instala sola cuando salgas de la app.</p>
+          <button className="btn chico" onClick={() => { if (!app.instalarActualizacion?.()) avisar('No se pudo instalar ahora; se intenta al salir de la app'); }}>Instalar ahora</button>
+        </>
+      ) : (
+        <p className="nota">✓ Pilas se actualiza sola. <button className="enlace" disabled={buscando} onClick={() => { setBuscando(true); app.buscarActualizacion!(); }}>{buscando ? 'Buscando…' : 'Buscar ahora'}</button></p>
+      )}
+    </div>
   );
 }
 

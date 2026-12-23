@@ -4,7 +4,7 @@
 
 - La primera vez pide la dirección de tu Pilas (la misma que abres en el navegador) y entras con tu clave + código de Telegram. Marca *Recordar este dispositivo*.
 - El registro automático se activa desde adentro: en el inicio sale **Activar**, o en *Plan → Conexiones → Registro automático*.
-- Como todo vive en tu Pilas, las mejoras llegan solas: la app casi nunca necesita actualizarse.
+- Como todo vive en tu Pilas, las mejoras llegan solas. Y la app nativa **se actualiza sola**: busca la versión nueva en *Releases*, revisa que esté firmada con la misma llave y la instala cuando sales de la app (Android 12+ sin preguntar desde la segunda vez; la primera, Android pide confirmar). Se activa una vez en *Registro automático → Activar actualizaciones automáticas*.
 
 - Hecha en Kotlin, **sin librerías de terceros**: solo lo que trae Android.
 - Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…).

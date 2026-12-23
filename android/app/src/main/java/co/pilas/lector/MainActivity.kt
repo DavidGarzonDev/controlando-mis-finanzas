@@ -47,6 +47,13 @@ import java.net.URL
  */
 class MainActivity : Activity() {
 
+    companion object {
+        /** La pantalla de Pilas mientras está a la vista (null si la app está en segundo plano). */
+        @Volatile
+        var visible: MainActivity? = null
+            private set
+    }
+
     private val fondo = Color.parseColor("#EEF1FB")
     private val tinta = Color.parseColor("#141A2E")
     private val gris = Color.parseColor("#5B6475")
@@ -92,12 +99,42 @@ class MainActivity : Activity() {
         if (LectorService.activo == null && Puente.permisoActivo(this)) {
             try { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, LectorService::class.java)) } catch (_: Exception) {}
         }
+        visible = this
+        // Actualizaciones: revisa (cada 6 horas) y deja descargada la versión nueva; se instala al salir de la app
+        Actualizador.programar(this)
+        val app = applicationContext
+        Thread {
+            Actualizador.buscar(app)
+            // La primera vez Android pide confirmar: se muestra con la app abierta
+            if (Config.prefs(app).getBoolean("confirmar_actualizacion", false)) {
+                if (Actualizador.confirmacion != null) mostrarConfirmacionActualizacion() else Actualizador.instalar(app)
+            }
+        }.start()
     }
 
     override fun onPause() {
         super.onPause()
+        if (visible === this) visible = null
         salioEn = SystemClock.elapsedRealtime()
         CookieManager.getInstance().flush()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Saliste de la app: buen momento para instalar la versión nueva sin cerrártela mientras la usas
+        if (Actualizador.descargada(this) && !Config.prefs(this).getBoolean("confirmar_actualizacion", false)) {
+            val app = applicationContext
+            Thread { Actualizador.instalar(app) }.start()
+        }
+    }
+
+    /** "¿Quieres actualizar esta app?" de Android (solo la primera vez, o en celulares que siempre lo piden). */
+    fun mostrarConfirmacionActualizacion() {
+        runOnUiThread {
+            val i = Actualizador.confirmacion ?: return@runOnUiThread
+            Actualizador.guardarConfirmacion(this, null)
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        }
     }
 
     override fun onSaveInstanceState(estado: Bundle) {

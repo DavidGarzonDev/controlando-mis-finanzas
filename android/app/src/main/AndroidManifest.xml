@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Bloqueo con tu huella, rostro o PIN al abrir Pilas -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Para que Pilas se actualice sola (solo instala versiones firmadas con su misma llave) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -45,6 +47,15 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Actualización automática: revisa cada 12 horas y Android avisa cómo terminó la instalación -->
+        <service
+            android:name=".ActualizacionJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name=".ResultadoInstalacion"
+            android:exported="false" />
 
         <!-- Reintenta lo que no se pudo mandar (sin señal) cuando vuelva el internet -->
         <service

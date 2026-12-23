@@ -45,6 +45,11 @@ class Puente(private val act: MainActivity) {
             .put("lectorDesde", Config.lectorConectado(c))
             .put("fabricante", Build.MANUFACTURER.lowercase())
             .put("diagnostico", diagnostico(c))
+            .put("versionCodigo", Actualizador.versionActual(c))
+            .put("actualizacion", JSONObject()
+                .put("puedeInstalar", Actualizador.puedeInstalar(c))
+                .put("publicada", Actualizador.ultimaVista(c))
+                .put("descargada", Actualizador.descargada(c)))
             .put("bloqueo", Config.bloqueo(c))
             .put("bloqueoDisponible", bloqueoDisponible(c))
             .put("apps", apps)
@@ -124,6 +129,31 @@ class Puente(private val act: MainActivity) {
             }
             act.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}")))
         }
+    }
+
+    /** Una sola vez: permitir que Pilas instale sus propias actualizaciones. */
+    @JavascriptInterface
+    fun permitirActualizaciones() {
+        if (!permitido() || Build.VERSION.SDK_INT < 26) return
+        act.runOnUiThread { act.abrir(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}"))) }
+    }
+
+    /** Busca ya una versión nueva; la página recibe "pilas-actualizacion" con lo que encontró. */
+    @JavascriptInterface
+    fun buscarActualizacion() {
+        if (!permitido()) return
+        val app = act.applicationContext
+        Thread {
+            val lista = Actualizador.buscar(app, forzar = true)
+            act.avisarPagina("pilas-actualizacion", JSONObject().put("lista", lista).put("publicada", Actualizador.ultimaVista(app)))
+        }.start()
+    }
+
+    /** Instala ya la versión descargada (la app se cierra y vuelve a abrir actualizada). */
+    @JavascriptInterface
+    fun instalarActualizacion(): Boolean {
+        if (!permitido()) return false
+        return Actualizador.instalar(act.applicationContext)
     }
 
     @JavascriptInterface
