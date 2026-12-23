@@ -1,4 +1,5 @@
 import { bancoEnTexto } from './bancos';
+import { montoEnDolares } from './trm';
 
 /**
  * Lee el texto de una notificación, SMS o correo de un banco colombiano y dice qué pasó.
@@ -9,12 +10,17 @@ import { bancoEnTexto } from './bancos';
  *  - "Recibiste $50.000 de Maria Lopez" · "Juan te envió $20.000"
  *  - "Compra aprobada por $12.500 en UBER TRIP con tu tarjeta Nu"
  *  - "Retiraste $100.000 en cajero" · "Transferiste $50.000 a la cuenta *5678"
- * No registra códigos de verificación, promociones ni avisos sin monto.
+ *  - "Recibimos tu pago de $200.000" (pago a la tarjeta) · "Te devolvimos $45.000 de RAPPI" (devolución)
+ *  - Google Wallet: "EXITO: COP 69,480.00 con Nu Mastercard" · en dólares: "Compra por USD 15,99 en NETFLIX"
+ * No registra códigos de verificación, compras rechazadas, solicitudes de plata, promociones ni avisos sin monto.
  */
 
 export type Notificacion = {
-  tipo: 'gasto' | 'ingreso' | 'retiro' | 'transferencia';
+  tipo: 'gasto' | 'ingreso' | 'retiro' | 'transferencia' | 'pago_tarjeta' | 'devolucion';
+  /** En pesos. Si la compra fue en dólares, 0 hasta convertirla (ver usd). */
   monto: number;
+  /** Monto en dólares (compras en USD): se pasa a pesos con la TRM del día. */
+  usd?: number;
   /** Comercio o persona, ya en formato bonito ("Exito Calle 80", "Juan Perez"). */
   comercio: string | null;
   /** Banco que la mandó (id de lib/bancos), si se reconoce. */
@@ -27,11 +33,21 @@ export type Notificacion = {
   credito: boolean;
 };
 
-const NO_ES_MOVIMIENTO = /\b(c[oó]digo|clave|otp|contrase[ñn]a|no compartas|token|verificaci[oó]n|promo|descuento|gana|sorteo|oferta|cashback de|recuerda pagar|tu extracto|fecha l[ií]mite)\b/i;
+/** Códigos y claves: nunca son un movimiento (y aunque traigan un monto, no se registran). */
+const SECRETO = /\b(c[oó]digo|clave din[aá]mica|clave|otp|contrase[ñn]a|no (lo )?compartas|token|verificaci[oó]n)\b/i;
+/** No pasó la plata: rechazada, fallida, una solicitud de cobro, una promoción o un recordatorio. */
+const NO_PASO = /(?<![\p{L}\d])(rechazad[ao]|declinad[ao]|no (fue|ha sido) (aprobad|exitos)\w*|no se (pudo|realiz)\w*|fallid[ao]|fondos insuficientes|saldo insuficiente|te (est[aá] )?(pidi[oó]|cobrando|solicit\w*)|solicitud de (plata|dinero|pago)|preaprobad\w*|cupo disponible|recuerda (pagar|que)|tu extracto|fecha l[ií]mite|vence (el|ma[ñn]ana|hoy)|programad[ao] para)(?![\p{L}\d])/iu;
+/** Promociones: solo se descartan si además no dicen que pasó algo ("Compraste … con 10% de descuento" sí cuenta). */
+const PROMO = /(?<![\p{L}\d])(promo\w*|descuento|sorteo|oferta|gana(?:r|s)?|participa|cashback de|beneficio)(?![\p{L}\d])/iu;
+const HECHO = /(?<![\p{L}\d])(compraste|pagaste|enviaste|recibiste|retiraste|transferiste|compra aprobada|te enviaron|sacaste)(?![\p{L}\d])/iu;
+const PAGO_TARJETA = /(?<![\p{L}\d])(recibimos tu pago|(pago|abono|pagaste|abonaste)( de)?( \$ ?[\d.,]+)? (a|de|en|para) (tu |la )?(tarjeta|t\.? ?cr[eé]d\w*|cr[eé]dito)|pago (de|a) tu (tarjeta|cr[eé]dito|obligaci[oó]n))(?![\p{L}\d])/iu;
+const DEVOLUCION = /(?<![\p{L}\d])(te devolvimos|devoluci[oó]n|reembolso|reverso|reversi[oó]n|reintegro|anulaci[oó]n de (la )?compra)(?![\p{L}\d])/iu;
 const INGRESO = /\b(recibiste|te lleg[oó]|te envi(?:[oó]|aron)|te transfiri(?:[oó]|eron)|te consign\w*|te giraron|te lleg[oó] plata|abono a tu cuenta|consignaci[oó]n recibida|transferencia recibida|recibes|ingres[oó] (dinero|plata)|te pagaron)(?![\p{L}\d])/iu;
 const RETIRO = /\b(retiraste|retiro (en|por|de)|sacaste)(?![\p{L}\d])/iu;
-const TRANSFERENCIA = /\b(transferiste|transferencia (de|por))(?![\p{L}\d])/iu;
-const GASTO = /\b(compraste|compra( aprobada)?( por| de)?|pagaste|pago (por|de|en|a)|enviaste|env[ií]o (de|por|a)|debitamos|d[eé]bito (por|de)|cargo (por|de)|pagos? pse|transacci[oó]n (aprobada|por))(?![\p{L}\d])/iu;
+const TRANSFERENCIA = /\b(transferiste|transferencia (de|por|exitosa|enviada)|env[ií]o exitoso)(?![\p{L}\d])/iu;
+const GASTO = /\b(compraste|compra( aprobada| exitosa)?( por| de| en)?|pagaste|pasaste|pago (exitoso|por|de|en|a)|enviaste|env[ií]o (de|por|a)|debitamos|d[eé]bito (autom[aá]tico|por|de)|cargo (por|de)|cobro (de|por)|cuota de manejo|comisi[oó]n (de|por)|pagos? pse|transacci[oó]n (aprobada|exitosa|por))(?![\p{L}\d])/iu;
+/** Nómina y abonos a tu cuenta también son ingresos. */
+const NOMINA = /(?<![\p{L}\d])(n[oó]mina|abono (a|en) tu cuenta|pago de (tu )?salario)(?![\p{L}\d])/iu;
 
 /** "…en su cuenta de Nequi", "…a la cuenta Bancolombia *5678", "…a la llave @juan": el banco de quien recibe. */
 const DESTINO = /\b(?:en su cuenta|a (?:la|su) cuenta|a la llave|hacia|cuenta destino|con destino a)\b[^.;]*/gi;
@@ -78,36 +94,54 @@ function comercioDe(texto: string, tipo: Notificacion['tipo']): string | null {
   );
 }
 
-export function leerNotificacion(texto: string): Notificacion | null {
+/**
+ * @param app Nombre de la app que la mostró ("Google Wallet", "Nequi"…): Wallet solo pone el comercio y el monto.
+ */
+export function leerNotificacion(texto: string, app?: string | null): Notificacion | null {
   const t = texto.replace(/\s+/g, ' ').trim();
-  if (!t || NO_ES_MOVIMIENTO.test(t)) return null;
-  const monto = montoDe(t);
-  if (!monto) return null;
+  if (!t || SECRETO.test(t) || NO_PASO.test(t)) return null;
+  if (PROMO.test(t) && !HECHO.test(t)) return null;
+  // En dólares ("USD 15,99", "US$ 9.99"): se convierte después con la TRM
+  const enDolares = /\b(usd|us\$|d[oó]lares?)\b/i.test(t) && !/\bCOP\b/.test(t) ? montoEnDolares(t) : null;
+  const monto = enDolares ? 0 : montoDe(t);
+  if (!enDolares && !monto) return null;
 
-  const tipo: Notificacion['tipo'] | null = INGRESO.test(t)
-    ? 'ingreso'
-    : RETIRO.test(t)
-      ? 'retiro'
-      : TRANSFERENCIA.test(t) && /\ba\s+(?:la\s+|tu\s+)?(?:cuenta|cta)\b/i.test(t)
-        ? 'transferencia'
-        : GASTO.test(t)
-          ? 'gasto'
-          : null;
+  const esWallet = /wallet/i.test(app ?? '');
+  const tipo: Notificacion['tipo'] | null = PAGO_TARJETA.test(t)
+    ? 'pago_tarjeta'
+    : DEVOLUCION.test(t)
+      ? 'devolucion'
+      : INGRESO.test(t) || NOMINA.test(t)
+        ? 'ingreso'
+        : RETIRO.test(t)
+          ? 'retiro'
+          : TRANSFERENCIA.test(t) && /\ba\s+(?:la\s+|tu\s+)?(?:cuenta|cta)\b/i.test(t)
+            ? 'transferencia'
+            : GASTO.test(t) || TRANSFERENCIA.test(t) || esWallet
+              ? 'gasto'
+              : null;
   if (!tipo) return null;
 
   const cuatro = [...t.matchAll(/(?:\*|terminad[ao] en\s+|final(?:izada)? en\s+|No\.?\s?)(\d{4})\b/gi)].map((m) => m[1]);
   const destino4 = tipo === 'transferencia' ? t.match(/\ba\s+(?:la\s+|tu\s+)?(?:cuenta|cta)\s*(?:\w+\s+)?\*?(\d{4})\b/i)?.[1] ?? null : null;
   const ultimos4 = cuatro.find((x) => x !== destino4) ?? null;
 
+  // Wallet: "EL TEMPLO DE LA MODA: COP 69,480.00 con Nu Mastercard Débito" → el comercio es el título
+  const comercioWallet = esWallet && !GASTO.test(t) ? t.split(/:\s/)[0] : null;
+  const comercio = tipo === 'retiro' || tipo === 'transferencia' || tipo === 'pago_tarjeta'
+    ? null
+    : comercioWallet ? bonito(comercioWallet) : comercioDe(t, tipo === 'devolucion' ? 'ingreso' : tipo);
+
   return {
     tipo,
-    monto,
-    comercio: tipo === 'retiro' || tipo === 'transferencia' ? null : comercioDe(t, tipo),
+    monto: monto ?? 0,
+    ...(enDolares ? { usd: enDolares.usd } : {}),
+    comercio: tipo === 'devolucion' && !comercio ? (comercioDe(t, 'gasto') ?? null) : comercio,
     // El banco que avisa es el tuyo; el de destino ("…en su cuenta de Nequi") no cuenta, salvo si la plata te llegó a ti.
     banco: bancoEnTexto(tipo === 'ingreso' ? t : t.replace(DESTINO, ' '))?.id ?? null,
     ultimos4,
     destino4,
-    credito: /\b(t\.?\s?cred|tarjeta de cr[eé]dito|cr[eé]dito)\b/i.test(t),
+    credito: /\b(t\.?\s?cred|tarjeta de cr[eé]dito|cr[eé]dito)\b/i.test(t) && !/\b(d[eé]bito)\b/i.test(t),
   };
 }
 
@@ -115,5 +149,5 @@ export function leerNotificacion(texto: string): Notificacion | null {
 export function pareceNotificacion(texto: string): boolean {
   // Lo que escribes tú va en primera persona ("compré", "pagué", "le mandé"): eso no es una notificación.
   if (/\b(compr[eé]|pagu[eé]|gast[eé]|mand[eé]|pas[eé]|retir[eé]|consign[eé]|le di|me pagaron|tengo)(?![\p{L}\d])/iu.test(texto)) return false;
-  return /\$\s?\d/.test(texto) && (GASTO.test(texto) || INGRESO.test(texto) || RETIRO.test(texto) || TRANSFERENCIA.test(texto)) && texto.length > 18;
+  return /\$\s?\d/.test(texto) && (GASTO.test(texto) || INGRESO.test(texto) || RETIRO.test(texto) || TRANSFERENCIA.test(texto) || PAGO_TARJETA.test(texto) || DEVOLUCION.test(texto)) && texto.length > 18;
 }

@@ -157,6 +157,7 @@ const SENTENCIAS = [
   `ALTER TABLE ingresos ADD COLUMN IF NOT EXISTS origen TEXT`,
   `ALTER TABLE compras_credito ADD COLUMN IF NOT EXISTS origen TEXT`,
   `ALTER TABLE transferencias ADD COLUMN IF NOT EXISTS origen TEXT`,
+  `ALTER TABLE abonos ADD COLUMN IF NOT EXISTS origen TEXT`,
   // Un gasto automático que ya confirmaste escribiéndolo (no se vuelve a unir con otro)
   `ALTER TABLE gastos ADD COLUMN IF NOT EXISTS confirmado BOOLEAN NOT NULL DEFAULT false`,
   // Categorías que crea el usuario, con su emoji y color

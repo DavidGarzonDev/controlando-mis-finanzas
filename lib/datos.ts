@@ -443,12 +443,12 @@ export async function borrarDeuda(id: number) {
  * Pago a un crédito. `tipo` 'cuota' cuenta para la cuota del mes; 'capital' es un abono extra a capital.
  * Si dices de qué cuenta salió, se descuenta de esa cuenta.
  */
-export async function abonarDeudaPorId(id: number, monto: number, cuentaId?: number | null, tipo: 'cuota' | 'capital' = 'cuota') {
+export async function abonarDeudaPorId(id: number, monto: number, cuentaId?: number | null, tipo: 'cuota' | 'capital' = 'cuota', origen: 'auto' | null = null) {
   const rows = await sql()`
     UPDATE deudas SET saldo = GREATEST(saldo - ${monto}, 0) WHERE id = ${id}
     RETURNING id, nombre, saldo, cuota`;
   if (!rows[0]) return null;
-  const [ab] = await sql()`INSERT INTO abonos (deuda_id, monto, cuenta_id, tipo) VALUES (${id}, ${monto}, ${cuentaId ?? null}, ${tipo}) RETURNING id`;
+  const [ab] = await sql()`INSERT INTO abonos (deuda_id, monto, cuenta_id, tipo, origen) VALUES (${id}, ${monto}, ${cuentaId ?? null}, ${tipo}, ${origen}) RETURNING id`;
   await moverCuenta(cuentaId, -monto);
   return { id: n(rows[0].id), nombre: String(rows[0].nombre), saldo: n(rows[0].saldo), cuota: n(rows[0].cuota), abonoId: n(ab.id) };
 }
@@ -861,6 +861,21 @@ export async function autoContrario(dir: 'sale' | 'entra', monto: number, banco:
   );
   return r ? { id: n(r.id), ref: String(r.ref), cuentaId: nulo(r.cuenta_id) } : null;
 }
+/** Lo último registrado solo de ciertas clases (pago a tarjeta, gasto…) con ese monto, hace pocos minutos. */
+export async function autoReciente(clases: string[], monto: number, fecha: Date, minutos = 30): Promise<{ id: number; ref: string | null; cuentaId: number | null; comercio: string | null; banco: string | null } | null> {
+  const [r] = await sql().query(
+    `SELECT id, ref, cuenta_id, comercio, banco FROM movimientos_auto
+     WHERE clase = ANY($1) AND monto = $2
+       AND fecha BETWEEN $3::timestamptz - ($4 || ' minutes')::interval AND $3::timestamptz + ($4 || ' minutes')::interval
+     ORDER BY fecha DESC LIMIT 1`,
+    [clases, monto, fecha.toISOString(), String(minutos)],
+  );
+  return r ? { id: n(r.id), ref: r.ref ? String(r.ref) : null, cuentaId: nulo(r.cuenta_id), comercio: r.comercio ? String(r.comercio) : null, banco: r.banco ? String(r.banco) : null } : null;
+}
+export async function cuentaAuto(id: number, cuentaId: number) {
+  await sql()`UPDATE movimientos_auto SET cuenta_id = ${cuentaId} WHERE id = ${id}`;
+}
+
 export async function cambiarRefAuto(id: number, ref: string) {
   await sql()`UPDATE movimientos_auto SET ref = ${ref}, clase = 'transferencia' WHERE id = ${id}`;
 }
@@ -877,7 +892,7 @@ export async function manualReciente(dir: 'sale' | 'entra', monto: number, fecha
        UNION ALL SELECT fecha, COALESCE(nota, 'Movimiento entre cuentas') FROM transferencias WHERE monto = $1 AND origen IS NULL
        UNION ALL SELECT fecha, 'Préstamo a ' || persona FROM prestamos WHERE monto = $1 AND gasto_id IS NULL
        UNION ALL SELECT pg.fecha, 'Pago a ' || dp.persona FROM pagos_deuda_persona pg JOIN deudas_personas dp ON dp.id = pg.deuda_id WHERE pg.monto = $1
-       UNION ALL SELECT a.fecha, 'Pago a la ' || d.nombre FROM abonos a JOIN deudas d ON d.id = a.deuda_id WHERE a.monto = $1
+       UNION ALL SELECT a.fecha, 'Pago a la ' || d.nombre FROM abonos a JOIN deudas d ON d.id = a.deuda_id WHERE a.monto = $1 AND a.origen IS NULL
        UNION ALL SELECT pf.fecha, f.concepto FROM pagos_fijos pf JOIN fijos f ON f.id = pf.fijo_id WHERE pf.monto = $1`
     : `SELECT fecha, concepto AS texto FROM ingresos WHERE monto = $1 AND origen IS NULL
        UNION ALL SELECT fecha, COALESCE(nota, 'Movimiento entre cuentas') FROM transferencias WHERE monto = $1 AND origen IS NULL
