@@ -28,10 +28,13 @@ export type Notificacion = {
 };
 
 const NO_ES_MOVIMIENTO = /\b(c[oó]digo|clave|otp|contrase[ñn]a|no compartas|token|verificaci[oó]n|promo|descuento|gana|sorteo|oferta|cashback de|recuerda pagar|tu extracto|fecha l[ií]mite)\b/i;
-const INGRESO = /\b(recibiste|te lleg[oó]|te envi[oó]|te transfiri[oó]|te consign\w*|abono a tu cuenta|consignaci[oó]n recibida|transferencia recibida|recibes|ingres[oó] (dinero|plata)|te pagaron)(?![\p{L}\d])/iu;
+const INGRESO = /\b(recibiste|te lleg[oó]|te envi(?:[oó]|aron)|te transfiri(?:[oó]|eron)|te consign\w*|te giraron|te lleg[oó] plata|abono a tu cuenta|consignaci[oó]n recibida|transferencia recibida|recibes|ingres[oó] (dinero|plata)|te pagaron)(?![\p{L}\d])/iu;
 const RETIRO = /\b(retiraste|retiro (en|por|de)|sacaste)(?![\p{L}\d])/iu;
 const TRANSFERENCIA = /\b(transferiste|transferencia (de|por))(?![\p{L}\d])/iu;
 const GASTO = /\b(compraste|compra( aprobada)?( por| de)?|pagaste|pago (por|de|en|a)|enviaste|env[ií]o (de|por|a)|debitamos|d[eé]bito (por|de)|cargo (por|de)|pagos? pse|transacci[oó]n (aprobada|por))(?![\p{L}\d])/iu;
+
+/** "…en su cuenta de Nequi", "…a la cuenta Bancolombia *5678", "…a la llave @juan": el banco de quien recibe. */
+const DESTINO = /\b(?:en su cuenta|a (?:la|su) cuenta|a la llave|hacia|cuenta destino|con destino a)\b[^.;]*/gi;
 
 /** "$45.000,00" → 45000 · "$45,000.00" → 45000 · "$ 1.250.000" → 1250000 · "COP 15000" → 15000 */
 export function montoDe(texto: string): number | null {
@@ -100,7 +103,8 @@ export function leerNotificacion(texto: string): Notificacion | null {
     tipo,
     monto,
     comercio: tipo === 'retiro' || tipo === 'transferencia' ? null : comercioDe(t, tipo),
-    banco: bancoEnTexto(t)?.id ?? null,
+    // El banco que avisa es el tuyo; el de destino ("…en su cuenta de Nequi") no cuenta, salvo si la plata te llegó a ti.
+    banco: bancoEnTexto(tipo === 'ingreso' ? t : t.replace(DESTINO, ' '))?.id ?? null,
     ultimos4,
     destino4,
     credito: /\b(t\.?\s?cred|tarjeta de cr[eé]dito|cr[eé]dito)\b/i.test(t),

@@ -63,7 +63,8 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   if (!(await db.notificacionNueva(firma))) return { ok: false, motivo: 'repetida', resumen: describir(n) };
 
   const fuente = o.paquete || o.app || 'telegram';
-  const banco = n.banco ?? (o.app ? bancoEnTexto(o.app)?.id ?? null : null);
+  // Si la notificación es de la app de un banco (Nubank, Nequi…), ese es el banco; si es del SMS o del correo, el que diga el texto.
+  const banco = (o.app ? bancoEnTexto(o.app)?.id ?? null : null) ?? n.banco;
   const dir: 'sale' | 'entra' = n.tipo === 'ingreso' ? 'entra' : 'sale';
 
   // 2) La misma plata ya llegó por otro canal (push + SMS + correo)

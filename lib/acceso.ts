@@ -196,6 +196,7 @@ export async function sesionesAbiertas(): Promise<{ ip: string; agente: string; 
 /** "Chrome en Android", "Safari en iPhone"… a partir del User-Agent. */
 export function dispositivo(agente: string): string {
   const a = agente || '';
+  if (/PilasAndroid/.test(a)) return 'la app Pilas en Android';
   const nav = /Edg\//.test(a) ? 'Edge' : /OPR\//.test(a) ? 'Opera' : /SamsungBrowser/.test(a) ? 'Samsung Internet' : /Firefox\//.test(a) ? 'Firefox'
     : /CriOS|Chrome\//.test(a) ? 'Chrome' : /Safari\//.test(a) ? 'Safari' : 'un navegador';
   const so = /iPhone/.test(a) ? 'iPhone' : /iPad/.test(a) ? 'iPad' : /Android/.test(a) ? 'Android' : /Windows/.test(a) ? 'Windows'
