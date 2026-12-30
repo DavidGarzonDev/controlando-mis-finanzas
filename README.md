@@ -20,7 +20,7 @@ Pilas es gratis. Si te sirve, puedes invitarme un tinto:
 
 - [PayPal](https://paypal.me/money1242)
 
-También están en la app (**Plan → Apoya Pilas**) y en el botón **Sponsor** del repositorio. Una ⭐ en GitHub también ayuda.
+También está en la app (**Plan → Apoya Pilas**) y en el botón **Sponsor** del repositorio. Una ⭐ en GitHub también ayuda.
 
 ---
 
