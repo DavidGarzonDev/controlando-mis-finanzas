@@ -1,13 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { Check, Copy, ExternalLink, Heart, Star } from 'lucide-react';
-import { PROYECTO, metodosDonacion } from '@/lib/proyecto';
+import { ExternalLink, Heart, Star } from 'lucide-react';
+import { PROYECTO } from '@/lib/proyecto';
 
 /** "Apoya Pilas": la app es gratis; quien quiera puede invitar un tinto. */
 export function Apoyar() {
-  const metodos = metodosDonacion();
-  const [copiado, setCopiado] = useState<string | null>(null);
+  const { paypal } = PROYECTO.donaciones;
   return (
     <section aria-labelledby="t-apoyar" className="apoyar" id="apoyar">
       <div className="apoyar-cab">
@@ -20,26 +18,14 @@ export function Apoyar() {
           </p>
         </div>
       </div>
-      {metodos.length > 0 && (
+      {paypal && (
         <ul className="apoyar-metodos">
-          {metodos.map((m) => (
-            <li key={m.id}>
-              <span><small>{m.nombre}</small><b>{m.valor}</b></span>
-              {m.enlace ? (
-                <a className="btn chico" href={m.enlace} target="_blank" rel="noopener noreferrer">
-                  Abrir <ExternalLink size={14} aria-hidden />
-                </a>
-              ) : (
-                <button className="btn chico" onClick={async () => {
-                  await navigator.clipboard?.writeText(m.valor).catch(() => {});
-                  setCopiado(m.id);
-                  setTimeout(() => setCopiado(null), 1600);
-                }}>
-                  {copiado === m.id ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copiado === m.id ? 'Copiado' : 'Copiar'}
-                </button>
-              )}
-            </li>
-          ))}
+          <li>
+            <span><small>PayPal</small><b>{paypal.replace(/^https?:\/\//, '')}</b></span>
+            <a className="btn chico" href={paypal} target="_blank" rel="noopener noreferrer">
+              Abrir <ExternalLink size={14} aria-hidden />
+            </a>
+          </li>
         </ul>
       )}
       <a className="btn" href={PROYECTO.repo} target="_blank" rel="noopener noreferrer">
