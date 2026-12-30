@@ -77,6 +77,7 @@ También puedes mandarme una <b>nota de voz</b> o la <b>foto de un recibo</b>.
 
 <b>Categorías</b>
 Debajo de cada gasto tienes los botones <b>Categoría</b>, <b>Cuenta</b> y <b>Deshacer</b>.
+Lo que se registra solo desde el celular trae <b>No era un gasto</b>: lo borra y aprendo. Si tengo dudas, te pregunto antes de anotar.
 /categorias — ver todas · <code>/categoria Mascotas 🐶</code> — crear una tuya
 /cat Salidas — corrige la categoría del último gasto (y aprendo)
 
@@ -467,6 +468,11 @@ async function registrar(textoCompleto: string): Promise<Respuesta> {
 export async function procesarBoton(dato: string): Promise<{ aviso: string; texto?: string; botones?: Boton[][] }> {
   await asegurarEsquema();
   // Deshacer con confirmación y "debes" (plata que te prestaron)
+  if (/^(pr|na):/.test(dato)) {
+    const { botonAviso } = await import('./automatico');
+    const r = await botonAviso(dato);
+    if (r) return r;
+  }
   const deDeber = await botonDeber(dato);
   if (deDeber) return deDeber;
   type Abierto = 'categoria' | 'cuenta' | 'dividir' | null;

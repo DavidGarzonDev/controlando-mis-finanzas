@@ -83,7 +83,7 @@ async function caso(nombre: string, pasos: () => Promise<unknown>, esp: Esp) {
   await caso('Nu no dice con cuál y toco crédito', async () => { const r: any = await llega('Compra aprobada por $45.000: Compra en EXITO', NU); await toca(r.respuesta, /crédito/); }, { tarjeta: 845, compras: 1 });
   await caso('la misma por push, SMS y Wallet', async () => { await llega('Compra aprobada por $45.000: Compra en EXITO', NU); await llega('Nu: compra aprobada por $45.000 en EXITO', SMS); await llega('EXITO: COP 45,000.00 con Nu Mastercard Débito', WALLET); }, { nu: 955, gastos: 1 });
   await caso('hace 3 horas llegó y ahora la escribo: botón "Es el mismo"', async () => { await llega('Pagaste $15.000 en CORRIENTAZO', NEQUI, 180); const r: any = await escribo('almuerzo 15 mil con nequi'); await toca(r, /Es el mismo/); }, { nequi: 985, gastos: 1 });
-  await caso('borro el automático y llega el SMS tarde', async () => { const r: any = await llega('Pagaste $9.000 en TIENDA', NEQUI); await toca(r.respuesta, /Deshacer/); await llega('Nequi: Pagaste $9.000 en TIENDA', SMS); }, {});
+  await caso('borro el automático y llega el SMS tarde', async () => { const r: any = await llega('Pagaste $9.000 en TIENDA', NEQUI); await toca(r.respuesta, /No era/); await llega('Nequi: Pagaste $9.000 en TIENDA', SMS); }, {});
   await caso('la base falla a mitad: el reintento del celular sí la registra', async () => {
     const mandar = () => procesarNotificacion('Pagaste $9.000 en TIENDA', { ...NEQUI, id: 'falla', cuando: new Date() });
     await sql()`ALTER TABLE gastos ADD CONSTRAINT prueba_falla CHECK (monto <> 9000) NOT VALID`;

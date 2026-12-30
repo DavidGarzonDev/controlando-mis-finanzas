@@ -48,12 +48,13 @@ export async function POST(req: Request) {
     app, paquete, cuando,
     id: b.id ? `${celular.id}:${String(b.id).slice(0, 200)}` : null,
     prueba: b.prueba === true,
+    permitidaDesde: Number(b.permitidaDesde) > 0 ? new Date(Number(b.permitidaDesde)) : null,
   });
 
   // Demasiadas en una hora: el celular la guarda y la manda más tarde
   if (!r.ok && r.motivo === 'limite') return Response.json({ ok: false, estado: 'limite', error: 'Demasiadas en una hora: se reintenta sola' }, { status: 429 });
 
-  if (r.ok && !r.prueba) {
+  if ((r.ok && !r.prueba) || (!r.ok && r.motivo === 'por_confirmar')) {
     const chat = await chatDueno();
     if (chat && r.respuesta) {
       if (typeof r.respuesta === 'string') await enviarMensaje(chat, r.respuesta);
@@ -61,5 +62,5 @@ export async function POST(req: Request) {
     }
   }
   const estado = r.ok ? (r.prueba ? 'prueba' : 'registrado') : r.motivo;
-  return Response.json({ ok: true, estado, resumen: r.resumen ?? null });
+  return Response.json({ ok: true, estado, resumen: r.resumen ?? null, ...(!r.ok && r.motivo === 'ignorada' && r.silenciar ? { silenciar: true } : {}) });
 }

@@ -83,6 +83,8 @@ object Envio {
                 val estado = r.json?.optString("estado").orEmpty()
                 val resumen = r.json?.optString("resumen").orEmpty().ifBlank { item.optString("texto").take(80) }
                 Config.anotarHistorial(c, item.optString("app"), resumen, estado.ifBlank { "error ${r.codigo}" })
+                // "No leer más esta app": desde ahora ni siquiera sale del celular (se prende otra vez en la lista de apps)
+                if (r.json?.optBoolean("silenciar") == true) Config.cambiarApagada(c, item.optString("paquete"), true)
                 quitar(c, id)
                 fallas = 0
                 continue

@@ -1,3 +1,4 @@
+import { esDeBanco, fuenteDe } from './fuentes';
 import { sql } from './db';
 import { esCategoria, type Categoria, type CategoriaPropia } from './categorias';
 import { ZONA } from './config';
@@ -6,7 +7,7 @@ import { hoyEnColombia, mesClave, proximoPago, type Hoy, type ProximoPago } from
 export type Gasto = {
   id: number; fecha: string; concepto: string; monto: number; categoria: string; origen: string; cuentaId: number | null;
 };
-export type Ingreso = { id: number; fecha: string; concepto: string; monto: number; cuentaId: number | null };
+export type Ingreso = { id: number; fecha: string; concepto: string; monto: number; cuentaId: number | null; auto?: boolean };
 export type TipoCredito = 'tarjeta' | 'prestamo' | 'otro';
 export type Deuda = {
   id: number; nombre: string; tipo: TipoCredito; saldo: number; cuota: number; tasa: string | null; prioridad: number;
@@ -192,8 +193,8 @@ export async function gastoPorId(id: number): Promise<Gasto | null> {
 }
 
 export async function ingresoPorId(id: number): Promise<Ingreso | null> {
-  const [r] = await sql()`SELECT id, fecha, concepto, monto, cuenta_id FROM ingresos WHERE id = ${id}`;
-  return r ? { id: n(r.id), fecha: String(r.fecha), concepto: String(r.concepto), monto: n(r.monto), cuentaId: nulo(r.cuenta_id) } : null;
+  const [r] = await sql()`SELECT id, fecha, concepto, monto, cuenta_id, origen FROM ingresos WHERE id = ${id}`;
+  return r ? { id: n(r.id), fecha: String(r.fecha), concepto: String(r.concepto), monto: n(r.monto), cuentaId: nulo(r.cuenta_id), auto: r.origen === 'auto' } : null;
 }
 
 /** El otro monto posible mientras no lo confirmes ("700": ¿$700 o $700.000?). */
@@ -848,12 +849,71 @@ export async function borrarCelular(id: number) {
   await sql()`DELETE FROM celulares WHERE id = ${id}`;
 }
 
-export type MovAuto = { dir: 'sale' | 'entra'; clase: string; monto: number; fuente: string | null; banco: string | null; comercio: string | null; ref: string | null; cuentaId: number | null; fecha: Date };
+export type MovAuto = { dir: 'sale' | 'entra'; clase: string; monto: number; fuente: string | null; banco: string | null; comercio: string | null; ref: string | null; cuentaId: number | null; fecha: Date; texto?: string | null; app?: string | null };
 export async function anotarAuto(m: MovAuto) {
   await sql()`DELETE FROM movimientos_auto WHERE fecha < now() - interval '10 days'`;
   await sql()`
-    INSERT INTO movimientos_auto (fecha, dir, clase, monto, fuente, banco, comercio, ref, cuenta_id)
-    VALUES (${m.fecha.toISOString()}, ${m.dir}, ${m.clase}, ${m.monto}, ${m.fuente}, ${m.banco}, ${m.comercio}, ${m.ref}, ${m.cuentaId})`;
+    INSERT INTO movimientos_auto (fecha, dir, clase, monto, fuente, banco, comercio, ref, cuenta_id, texto, app)
+    VALUES (${m.fecha.toISOString()}, ${m.dir}, ${m.clase}, ${m.monto}, ${m.fuente}, ${m.banco}, ${m.comercio}, ${m.ref}, ${m.cuentaId}, ${m.texto ?? null}, ${m.app ?? null})`;
+}
+
+// ---------- Avisos dudosos, apps en las que confías y avisos que no eran plata ----------
+
+export type AvisoDudoso = { id: number; cuando: string; texto: string; app: string | null; paquete: string | null; clave: string; nombre: string; resumen: string; deBanco: boolean };
+const filaDudoso = (r: Record<string, unknown>): AvisoDudoso => ({
+  id: n(r.id), cuando: new Date(String(r.cuando)).toISOString(), texto: String(r.texto), app: r.app ? String(r.app) : null, paquete: r.paquete ? String(r.paquete) : null,
+  clave: String(r.clave), nombre: String(r.nombre), resumen: String(r.resumen),
+  deBanco: esDeBanco(fuenteDe(r.paquete as string | null, r.app as string | null, String(r.texto))),
+});
+/** Guarda un aviso por confirmar. null si ya hay uno igual esperando (el mismo texto hace pocos minutos). */
+export async function guardarDudoso(a: Omit<AvisoDudoso, 'id' | 'cuando' | 'deBanco'> & { cuando: Date }): Promise<number | null> {
+  await sql()`DELETE FROM avisos_dudosos WHERE fecha < now() - interval '15 days'`;
+  const [r] = await sql()`
+    INSERT INTO avisos_dudosos (cuando, texto, app, paquete, clave, nombre, resumen)
+    SELECT ${a.cuando.toISOString()}::timestamptz, ${a.texto}, ${a.app}, ${a.paquete}, ${a.clave}, ${a.nombre}, ${a.resumen}
+    WHERE NOT EXISTS (SELECT 1 FROM avisos_dudosos WHERE texto = ${a.texto} AND clave = ${a.clave} AND estado = 'pendiente' AND fecha > now() - interval '10 minutes')
+    RETURNING id`;
+  return r ? n(r.id) : null;
+}
+/** Los que esperan respuesta (de la última semana). */
+export async function avisosDudosos(): Promise<AvisoDudoso[]> {
+  return (await sql()`SELECT * FROM avisos_dudosos WHERE estado = 'pendiente' AND fecha > now() - interval '7 days' ORDER BY cuando DESC LIMIT 10`).map(filaDudoso);
+}
+/** Marca la respuesta. null si ya la habías respondido (dos toques seguidos no registran dos veces). */
+export async function responderDudoso(id: number, estado: 'si' | 'no'): Promise<AvisoDudoso | null> {
+  const [r] = await sql()`UPDATE avisos_dudosos SET estado = ${estado} WHERE id = ${id} AND estado = 'pendiente' RETURNING *`;
+  return r ? filaDudoso(r) : null;
+}
+export async function reabrirDudoso(id: number) {
+  await sql()`UPDATE avisos_dudosos SET estado = 'pendiente' WHERE id = ${id}`;
+}
+/** "No leer más X" o "confiar en X": también responde los demás avisos pendientes de esa app. */
+export async function guardarRegla(clave: string, nombre: string, regla: 'confiar' | 'ignorar') {
+  await sql()`INSERT INTO reglas_fuente (clave, nombre, regla) VALUES (${clave}, ${nombre.slice(0, 60)}, ${regla})
+    ON CONFLICT (clave) DO UPDATE SET regla = EXCLUDED.regla, nombre = EXCLUDED.nombre, fecha = now()`;
+  if (regla === 'ignorar') await sql()`UPDATE avisos_dudosos SET estado = 'no' WHERE clave = ${clave} AND estado = 'pendiente'`;
+}
+/** Volviste a prender esa app en el celular después de decir "no leer más". */
+export async function quitarIgnorarViejo(clave: string, desde: Date) {
+  await sql()`DELETE FROM reglas_fuente WHERE clave = ${clave} AND regla = 'ignorar' AND fecha < ${desde.toISOString()}::timestamptz`;
+}
+/** Lo que ya sé de este aviso: si confías en la app, si no la quieres, y si me dijiste que uno igual no era plata. */
+export async function reglaDe(clave: string, plantilla: string): Promise<{ regla: 'confiar' | 'ignorar' | null; ignorado: boolean }> {
+  const [r] = await sql()`SELECT (SELECT regla FROM reglas_fuente WHERE clave = ${clave}) AS regla, EXISTS (SELECT 1 FROM avisos_ignorados WHERE plantilla = ${plantilla}) AS ignorado`;
+  return { regla: (r?.regla as 'confiar' | 'ignorar' | null) ?? null, ignorado: r?.ignorado === true || r?.ignorado === 't' };
+}
+export async function ignorarPlantilla(plantilla: string) {
+  await sql()`INSERT INTO avisos_ignorados (plantilla) VALUES (${plantilla}) ON CONFLICT DO NOTHING`;
+}
+const ACCION_DE_REF = { g: 'gasto', i: 'ingreso', c: 'compra', t: 'transferencia', a: 'abono' } as const;
+/** Borra algo que se registró solo y no era un movimiento. Devuelve el aviso que lo creó. */
+export async function borrarAuto(ref: string): Promise<{ borrado: boolean; texto: string | null; app: string | null; paquete: string | null }> {
+  const [letra, id] = ref.split(':');
+  const [m] = await sql()`SELECT texto, app, fuente FROM movimientos_auto WHERE ref = ${ref} ORDER BY id LIMIT 1`;
+  const borrado = await deshacerAccion(ACCION_DE_REF[letra as keyof typeof ACCION_DE_REF], Number(id));
+  // Queda anotado sin referencia: si el mismo aviso llega por otro canal, tampoco se registra
+  await sql()`UPDATE movimientos_auto SET clase = 'manual', ref = NULL WHERE ref = ${ref}`;
+  return { borrado, texto: m?.texto ? String(m.texto) : null, app: m?.app ? String(m.app) : null, paquete: m?.fuente ? String(m.fuente) : null };
 }
 
 /**
@@ -954,7 +1014,7 @@ export async function absorberAuto(
   );
   if (!r) return null;
   const [letra, id] = String(r.ref).split(':');
-  const tipo = ({ g: 'gasto', i: 'ingreso', c: 'compra', t: 'transferencia', a: 'abono' } as const)[letra as 'g' | 'i' | 'c' | 't' | 'a'];
+  const tipo = ACCION_DE_REF[letra as keyof typeof ACCION_DE_REF];
   const quitado = await deshacerAccion(tipo, Number(id)); // false si ya lo habías borrado
   await sql()`UPDATE movimientos_auto SET clase = 'manual', ref = NULL WHERE ref = ${String(r.ref)}`;
   return quitado ? { cuentaId: nulo(r.cuenta_id) } : null;

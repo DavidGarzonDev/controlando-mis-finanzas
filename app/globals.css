@@ -2827,6 +2827,13 @@ a.entrar-btn { text-decoration: none; }
 .invitacion-registro { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 14px; border-radius: 18px;
   background: var(--papel); border: 1px solid color-mix(in oklab, var(--verde) 35%, transparent); }
 .invitacion-registro p { margin: 2px 0 8px; color: var(--tinta-2); font-size: 0.9rem; }
+/* .por-confirmar: avisos dudosos que esperan un sí o un no */
+.por-confirmar { border-color: color-mix(in oklab, var(--ambar) 45%, transparent); }
+.por-confirmar > div { min-width: 0; flex: 1; }
+.por-confirmar ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.por-confirmar li + li { border-top: 1px solid var(--linea); padding-top: 12px; }
+.por-confirmar p b { color: var(--tinta); }
+.por-confirmar small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .invitacion-botones { display: flex; gap: 8px; flex-wrap: wrap; }
 .celular-apps { margin-top: 8px; }
 .celular-apps summary { cursor: pointer; font-weight: 600; padding: 6px 0; }

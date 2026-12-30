@@ -2,6 +2,7 @@ package co.pilas.lector
 
 import android.app.Notification
 import android.content.ComponentName
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -86,13 +87,20 @@ class LectorService : NotificationListenerService() {
         val paquete = sbn.packageName ?: return false
         if (paquete == packageName) return false
         if (Filtro.esChat(paquete)) { Config.diagnosticar(this, paquete, "chat"); return false }
+        val permitidaDesde = Config.permitidaDesde(this, paquete)
+        val permitida = permitidaDesde > 0
         val n = sbn.notification ?: return false
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) { Config.diagnosticar(this, paquete, "fija"); return false }
         val resumen = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
 
         val texto = textoDe(n.extras)
-        if (!Filtro.pareceMovimiento(texto)) { Config.diagnosticar(this, paquete, if (resumen) "resumen_sin_plata" else "sin_plata"); return false }
         val app = nombreDeApp(paquete)
+        val motivo = Filtro.motivoParaNoMandar(paquete, app, texto, permitida)
+            ?: if (!permitida && Filtro.claseDe(paquete, app) == Filtro.Clase.OTRA && (esDelCelular(n) || esJuegoOSistema(paquete))) "sistema" else null
+        if (motivo != null) {
+            Config.diagnosticar(this, paquete, if (resumen && motivo == "sin_plata") "resumen_sin_plata" else motivo)
+            return false
+        }
         Config.anotarApp(this, paquete, app)
         if (Config.apagada(this, paquete)) { Config.diagnosticar(this, paquete, "apagada", conPlata = true); return true }
         if (!Config.conectado(this)) { Config.diagnosticar(this, paquete, "sin_conectar", conPlata = true); return true }
@@ -112,7 +120,8 @@ class LectorService : NotificationListenerService() {
                 .put("texto", texto)
                 .put("app", app)
                 .put("paquete", paquete)
-                .put("cuando", cuando),
+                .put("cuando", cuando)
+                .put("permitidaDesde", permitidaDesde),
         )
         Envio.enviarPendientes(this)
         return true
@@ -143,6 +152,19 @@ class LectorService : NotificationListenerService() {
         }
         return limpiar(base)
     }
+
+    /** Avisos que Android marca como técnicos: progreso, música, alarmas, llamadas, estado del sistema. */
+    private fun esDelCelular(n: Notification): Boolean = n.category in setOf(
+        Notification.CATEGORY_SYSTEM, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_ALARM,
+        Notification.CATEGORY_CALL, Notification.CATEGORY_SERVICE, Notification.CATEGORY_ERROR,
+    )
+
+    /** Juegos ("Recibiste $500 monedas") y apps de fábrica del celular. */
+    private fun esJuegoOSistema(paquete: String): Boolean = try {
+        @Suppress("DEPRECATION")
+        val i = packageManager.getApplicationInfo(paquete, 0)
+        i.category == ApplicationInfo.CATEGORY_GAME || i.flags and ApplicationInfo.FLAG_SYSTEM != 0
+    } catch (_: Exception) { false }
 
     private fun limpiar(t: String) = t.replace(Regex("\\s+"), " ").trim()
 

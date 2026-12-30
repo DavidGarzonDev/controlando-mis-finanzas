@@ -111,8 +111,16 @@ object Config {
     fun cambiarApagada(c: Context, paquete: String, apagada: Boolean) {
         val actual = prefs(c).getStringSet("apagadas", emptySet())?.toMutableSet() ?: mutableSetOf()
         if (apagada) actual.add(paquete) else actual.remove(paquete)
-        prefs(c).edit().putStringSet("apagadas", actual).apply()
+        // Prenderla a mano dice "esta sí": se lee aunque no sea de un banco
+        val si = permitidas(c)
+        if (apagada) si.remove(paquete) else si.put(paquete, System.currentTimeMillis())
+        prefs(c).edit().putStringSet("apagadas", actual).putString("permitidas", si.toString()).apply()
     }
+
+    private fun permitidas(c: Context) = try { JSONObject(prefs(c).getString("permitidas", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+
+    /** Cuándo prendiste esa app a mano (0 = nunca). */
+    fun permitidaDesde(c: Context, paquete: String): Long = permitidas(c).optLong(paquete, 0)
 
     // ---------- Notificaciones ya vistas (Android a veces muestra la misma dos veces) ----------
 

@@ -3,7 +3,8 @@ package co.pilas.lector
 /**
  * Qué notificaciones salen del celular. Solo las que parecen un movimiento de plata
  * (un monto en pesos + una palabra como "compra", "pagaste", "recibiste").
- * Nunca se mandan códigos de verificación ni mensajes de chats.
+ * Nunca se mandan códigos de verificación, mensajes de chats ni avisos del propio celular (batería, almacenamiento…).
+ * De quien no es un banco solo sale si dice claro que pagaste o recibiste, y Pilas pregunta antes de anotar.
  */
 object Filtro {
     /** Apps de chat: un amigo (o el propio bot de Pilas) puede escribir "$20.000" y no es tu banco. */
@@ -15,7 +16,11 @@ object Filtro {
         "com.zhiliaoapp.musically", "com.twitter.android", "com.linkedin.android",
     )
 
-    private val MONTO = Regex("""(\$|COP|USD)\s?\d|\d\s?(COP|USD|pesos|d[oó]lares)(?!\p{L})""", RegexOption.IGNORE_CASE)
+    /** Un monto de verdad: "$20.000", "20.000 pesos". No cuenta "20 %", "$20 GB" ni "20 puntos". */
+    private val MONTO = Regex(
+        """(\$|(?<!\p{L})(COP|USD))\s?\d[\d.,]*(?![\d.,]*\s?(%|por ciento|[KMGT]i?B\b|mAh\b|kWh\b|km\b|kg\b|puntos|monedas|minutos|horas|d[ií]as))|\d\s?(mil(lones|l[oó]n)?( de)?\s?)?(COP|USD|pesos|d[oó]lares)(?!\p{L})""",
+        RegexOption.IGNORE_CASE,
+    )
     private val MOVIMIENTO = Regex(
         """(compra|pag(o|aste|aron)|envi(o|ó|aste)|env[ií]o|recib(iste|es|ió|imos)|recep|retir(o|aste)|sacaste|pasaste|transfer|transfir|transacci|d[eé]bit|abon|consign|dep[oó]sit|recarg|cargo|cobro|cuota|comisi[oó]n|devoluci|devolvi|reembols|revers|reintegr|anulaci|n[oó]mina|aprobad|movimiento|te (lleg|envi|gir)|\bcon (nu|visa|mastercard|.*(d[eé]bito|cr[eé]dito)))""",
         RegexOption.IGNORE_CASE,
@@ -46,6 +51,52 @@ object Filtro {
     private val DESDE_CODIGO = Regex("""(?<!\p{L})(c[oó]digo|clave|token|otp|pin)(?!\p{L}).*$""", RegexOption.IGNORE_CASE)
 
     fun esChat(paquete: String): Boolean = paquete in CHATS
+
+    private const val BANCOS_PAQUETE = """bancolombia|todo1|nequi|(^|[._])nu([._]|$)|nubank|davivienda|daviplata|bbva|banco|avvillas|occidente|cajasocial|colpatria|scotiabank|(^|[._])itau|rappi[._]?(pay|card|cuenta)|(^|[._])lulo|serfinanza|(^|[._])tuya([._]|$)|(^|[._])dale([._]|$)|movii|(^|[._])uala|pibank|global66|sudameris|pichincha|finandina|bancamia|coopcentral|codensa|(^|[._])addi([._]|$)|sistecredito|powwi|coink|mercadopago|paypal|transfiya|littio"""
+    private const val SISTEMA_PAQUETE = """^android$|^com\.android\.|^com\.google\.android\.|^com\.(miui|sec|coloros|oplus|oppo|heytap|vivo|iqoo|transsion|motorola|lge|oneplus|hihonor|huawei|xiaomi|sonyericsson|asus|qualcomm|mediatek)\.|^com\.samsung\.|systemui|securitycenter|powerkeeper|launcher|batter?[yi]|bater[ií]a|cleaner|antivirus|vpn|keyboard|weather|clima"""
+
+    // ---- ¿Quién avisa? Mismas listas que lib/fuentes.ts (si cambias una, cambia la otra).
+    private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
+    private val SMS = rx("""(^|[._])(mms|sms|messaging|textra|truecaller)([._]|$)|apps\.messaging""")
+    private val WALLET = rx("""walletnfcrel|samsungpay|\.spay|[._]wallet([._]|$)""")
+    private val CORREO = rx("""^com\.google\.android\.gm(\.lite)?$|outlook|[._]mail([._]|$)|[._]email([._]|$)|protonmail|readdle|fsck\.k9""")
+    private val BANCO = rx(BANCOS_PAQUETE)
+    private val SISTEMA = rx(SISTEMA_PAQUETE)
+    private val BANCO_NOMBRE = rx("""(?<!\p{L})(bancolombia|davivienda|bbva|banco|av villas|avvillas|caja social|colpatria|scotiabank|ita[uú]|falabella|nubank|nu|rappi ?(card|pay)|lulo|serfinanza|tuya|nequi|daviplata|dale|movii|ual[aá]|pibank|global ?66|sudameris|pichincha|finandina|mibanco|bancam[ií]a|coopcentral|codensa|addi|sistecr[eé]dito|redeban|credibanco|pse|visa|mastercard|paypal|mercado pago)(?!\p{L})""")
+    private val LE_INFORMA = rx("""^[^:]{0,30}le informa""")
+
+    enum class Clase { BANCO, WALLET, SMS, CORREO, OTRA, NUNCA }
+
+    fun claseDe(paquete: String, app: String): Clase = when {
+        WALLET.containsMatchIn(paquete) -> Clase.WALLET
+        SMS.containsMatchIn(paquete) -> Clase.SMS
+        CORREO.containsMatchIn(paquete) -> Clase.CORREO
+        SISTEMA.containsMatchIn(paquete) -> Clase.NUNCA
+        BANCO.containsMatchIn(paquete) || BANCO_NOMBRE.containsMatchIn(app) -> Clase.BANCO
+        else -> Clase.OTRA
+    }
+
+    /**
+     * ¿Esta notificación sale del celular? null = sí. Si no, por qué no ("sin_plata", "sistema", "no_es_banco").
+     * `permitida`: la prendiste a mano en la lista de apps.
+     */
+    fun motivoParaNoMandar(paquete: String, app: String, texto: String, permitida: Boolean = false): String? {
+        if (esChat(paquete)) return "chat"
+        val clase = claseDe(paquete, app)
+        if (clase == Clase.NUNCA && !permitida) return "sistema"
+        if (!pareceMovimiento(texto)) return "sin_plata"
+        if (permitida || clase == Clase.BANCO || clase == Clase.WALLET) return null
+        if (clase == Clase.SMS || clase == Clase.CORREO) {
+            // El título es quien escribe: un banco, un código corto (85540) o un celular que habla de un banco. Un amigo, no.
+            val quien = texto.substringBefore(": ", "")
+            val numero = quien.replace(Regex("""[\s+()-]"""), "")
+            val delBanco = BANCO_NOMBRE.containsMatchIn(quien) || LE_INFORMA.containsMatchIn(texto) || numero.matches(Regex("""\d{3,6}""")) ||
+                (numero.matches(Regex("""\d{7,15}""")) && BANCO_NOMBRE.containsMatchIn(texto.substringAfter(": ").take(60)))
+            if (delBanco) return null
+            if (clase == Clase.SMS) return "no_es_banco"
+        }
+        return if (HECHO.containsMatchIn(texto)) null else "no_es_banco"
+    }
 
     /** Un código para entrar o aprobar algo. "Compraste en ARA. Código de aprobación 8842" no lo es: es el recibo. */
     fun esCodigo(texto: String): Boolean =

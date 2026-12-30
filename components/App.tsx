@@ -11,7 +11,7 @@ import { borrar } from '@/app/actions';
 import { comercioDe } from '@/lib/comercios';
 import type { Consejo, Nivel } from '@/lib/consejos';
 import type {
-  Cuenta, Deuda, Fijo, Gasto, Hormiga, Ingreso, Meta, MesHistorial, MovCredito, Pendiente, DeudaPersona, Prestamo, PuntoPatrimonio, Resumen as TResumen,
+  AvisoDudoso, Cuenta, Deuda, Fijo, Gasto, Hormiga, Ingreso, Meta, MesHistorial, MovCredito, Pendiente, DeudaPersona, Prestamo, PuntoPatrimonio, Resumen as TResumen,
   Suscripcion, Transferencia,
 } from '@/lib/datos';
 import type { Hoy } from '@/lib/fechas';
@@ -21,6 +21,7 @@ import { Contador } from './animacion';
 import { BotonPrivado, BotonTema } from './Tema';
 import type { Editor } from './Modal';
 import { InvitacionRegistro } from './AppNativa';
+import { PorConfirmar } from './PorConfirmar';
 import { Sincronizar } from './Sincronizar';
 import { PROYECTO } from '@/lib/proyecto';
 import { confeti } from './Celebrar';
@@ -36,6 +37,8 @@ type Props = {
   movCredito: Record<number, MovCredito[]>; cuentas: Cuenta[];
   metas: Meta[]; transferencias: Transferencia[]; hormiga: Hormiga[]; suscripciones: Suscripcion[]; patrimonio: PuntoPatrimonio[];
   retos: Reto[];
+  /** Avisos que parecen plata y esperan tu "sí" o "no". */
+  avisos: AvisoDudoso[];
   categorias: CategoriaPropia[];
   prestamos: Prestamo[];
   debes: DeudaPersona[];
@@ -314,7 +317,7 @@ export default function App(p: Props) {
 // ===========================================================================
 // Resumen
 
-function Resumen({ resumen: r, gastos, deudas, porDia, historial, consejos, mes, metas, hormiga, suscripciones, patrimonio, prestamos, abrir, ir, avisar, verHistorias }: Props & {
+function Resumen({ resumen: r, gastos, deudas, porDia, historial, consejos, mes, metas, hormiga, suscripciones, patrimonio, prestamos, avisos, abrir, ir, avisar, verHistorias }: Props & {
   abrir: (e: Editor) => void; ir: (t: Tab) => void; avisar: (m: string) => void; verHistorias: () => void;
 }) {
   const presupuestoMes = Math.max(0, r.ingresos - r.cuotas - r.fijos - r.extraAbonos - r.ahorro);
@@ -325,6 +328,7 @@ function Resumen({ resumen: r, gastos, deudas, porDia, historial, consejos, mes,
   return (
     <div className="resumen">
       {r.esActual && <InvitacionRegistro avisar={avisar} />}
+      {avisos.length > 0 && <PorConfirmar avisos={avisos} avisar={avisar} />}
       {r.esActual ? (
         <Bento r={r} porDia={porDia} historial={historial} patrimonio={patrimonio} limite={limiteRacha} teDeben={prestamos.reduce((s, x) => s + x.pendiente, 0)} abrir={abrir} ir={ir} />
       ) : (

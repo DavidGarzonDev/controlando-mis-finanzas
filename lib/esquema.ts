@@ -155,6 +155,15 @@ const SENTENCIAS = [
     id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), dir TEXT NOT NULL, clase TEXT NOT NULL,
     monto INTEGER NOT NULL, fuente TEXT, banco TEXT, comercio TEXT, ref TEXT, cuenta_id INTEGER)`,
   `CREATE INDEX IF NOT EXISTS movimientos_auto_fecha ON movimientos_auto (fecha)`,
+  // Lectura de notificaciones: el texto de lo registrado solo (para aprender si dices "no era un movimiento"),
+  // los avisos dudosos que esperan tu respuesta, y en qué apps confías o no quieres que lea
+  `ALTER TABLE movimientos_auto ADD COLUMN IF NOT EXISTS texto TEXT`,
+  `ALTER TABLE movimientos_auto ADD COLUMN IF NOT EXISTS app TEXT`,
+  `CREATE TABLE IF NOT EXISTS avisos_dudosos (
+    id SERIAL PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), cuando TIMESTAMPTZ NOT NULL DEFAULT now(), texto TEXT NOT NULL,
+    app TEXT, paquete TEXT, clave TEXT NOT NULL, nombre TEXT NOT NULL, resumen TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente')`,
+  `CREATE TABLE IF NOT EXISTS reglas_fuente (clave TEXT PRIMARY KEY, nombre TEXT NOT NULL, regla TEXT NOT NULL, fecha TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS avisos_ignorados (plantilla TEXT PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now())`,
   // Mensajes de Telegram ya atendidos (si Telegram reintenta, no se repite) y qué creó cada uno (si lo editas, se corrige)
   `CREATE TABLE IF NOT EXISTS mensajes_bot (
     id TEXT PRIMARY KEY, fecha TIMESTAMPTZ NOT NULL DEFAULT now(), estado TEXT NOT NULL DEFAULT 'procesando', ref TEXT)`,

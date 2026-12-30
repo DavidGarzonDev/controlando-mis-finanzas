@@ -23,6 +23,7 @@ export async function GET() {
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) FROM fijos),
       (SELECT count(*) FROM pagos_fijos),
       (SELECT count(*) FROM cuotas_marcadas),
+      (SELECT count(*) || ':' || COALESCE(max(id), 0) FROM avisos_dudosos WHERE estado = 'pendiente'),
       (SELECT count(*) || ':' || COALESCE(sum(objetivo), 0) FROM metas),
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) FROM aportes_meta),
       (SELECT count(*) || ':' || COALESCE(sum(monto), 0) FROM presupuestos),

@@ -3,6 +3,7 @@ import { asegurarEsquema } from './esquema';
 import { bancoEnTexto } from './bancos';
 import { interpretarConIA } from './ia';
 import { tarjetaGasto, tarjetaIngreso, type Tarjeta } from './mensajes';
+import { esDeBanco, fuenteDe, plantilla, type Fuente } from './fuentes';
 import { leerNotificacion, type Notificacion } from './notificaciones';
 import { adivinarCategoria } from './parser';
 import { huella } from './sesion';
@@ -25,7 +26,11 @@ import { filas } from './mensajes';
  */
 export type ResultadoAuto =
   | { ok: true; resumen: string; respuesta: string | Tarjeta; prueba?: boolean }
-  | { ok: false; motivo: 'no_es_movimiento' | 'repetida' | 'ya_registrado' | 'limite'; resumen?: string; respuesta?: string };
+  | { ok: false; motivo: 'no_es_movimiento' | 'repetida' | 'ya_registrado' | 'limite'; resumen?: string; respuesta?: string }
+  /** Parece plata, pero no estoy seguro: te pregunto antes de anotar. */
+  | { ok: false; motivo: 'por_confirmar'; resumen: string; respuesta: Tarjeta }
+  /** No es de un banco, o me dijiste que no la leyera. `silenciar`: el celular puede dejar de mandar esa app. */
+  | { ok: false; motivo: 'ignorada'; resumen: string; respuesta?: undefined; silenciar?: boolean };
 
 export type OpcionesAuto = {
   /** Nombre de la app que mostró la notificación ("Nequi", "Mensajes"). */
@@ -38,6 +43,10 @@ export type OpcionesAuto = {
   cuando?: Date | null;
   /** Solo dice cómo la leería, sin guardar nada (botón "Probar" de la app). */
   prueba?: boolean;
+  /** Tú dijiste que sí era un movimiento: se registra aunque no venga de un banco. */
+  confirmada?: boolean;
+  /** Cuándo prendiste esa app a mano en el celular: se olvida el "no leer más" que sea de antes. */
+  permitidaDesde?: Date | null;
 };
 
 const NOTA = 'Lo registré solo desde la notificación del banco.';
@@ -54,6 +63,25 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   const leida = leerNotificacion(texto, o.app);
   if (!leida) return { ok: false, motivo: 'no_es_movimiento' };
   if (o.prueba) return { ok: true, prueba: true, resumen: describir(leida), respuesta: '' };
+  // Lo que pegas en el bot o confirmas tú se registra; lo que llega solo depende de quién lo avisa
+  const origen = o.app || o.paquete ? fuenteDe(o.paquete, o.app, texto) : null;
+  // "Pagaste $18.000 por tu viaje" (Uber): si no dice dónde, fue en la app que avisó
+  if (origen && !leida.comercio && leida.tipo === 'gasto' && !esDeBanco(origen) && !/^[\d\s+]*$/.test(origen.nombre)) leida.comercio = origen.nombre.slice(0, 40);
+  const fuente = o.confirmada ? null : origen;
+  let preguntar = false;
+  if (fuente) {
+    if (o.permitidaDesde && !Number.isNaN(o.permitidaDesde.getTime())) await db.quitarIgnorarViejo(fuente.clave, o.permitidaDesde);
+    const { regla, ignorado } = await db.reglaDe(fuente.clave, plantilla(texto));
+    const que = decidir(leida, fuente, regla);
+    if (ignorado) return { ok: false, motivo: 'ignorada', resumen: 'Me dijiste que uno igual no era un movimiento' };
+    if (que === 'ignorar') {
+      return {
+        ok: false, motivo: 'ignorada', silenciar: regla === 'ignorar' && fuente.todaLaApp,
+        resumen: regla === 'ignorar' ? `Me dijiste que no leyera ${fuente.nombre}` : fuente.clase === 'nunca' ? 'Es un aviso del celular, no de tu banco' : `${fuente.nombre} no es un banco`,
+      };
+    }
+    preguntar = que === 'preguntar';
+  }
   if ((await db.notificacionesUltimaHora()) > 120) return { ok: false, motivo: 'limite' };
   // En dólares: a pesos con la TRM del día
   const n: Notificacion = { ...leida };
@@ -66,7 +94,7 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   }
 
   const ahora = Date.now();
-  const cuando = o.cuando && !Number.isNaN(o.cuando.getTime()) && o.cuando.getTime() <= ahora + 60_000 && ahora - o.cuando.getTime() < 3 * 86_400_000
+  const cuando = o.cuando && !Number.isNaN(o.cuando.getTime()) && o.cuando.getTime() <= ahora + 60_000 && ahora - o.cuando.getTime() < (o.confirmada ? 15 : 3) * 86_400_000
     ? o.cuando
     : new Date();
 
@@ -75,6 +103,7 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   if (!(await db.notificacionNueva(firma))) return { ok: false, motivo: 'repetida', resumen: describir(n) };
   const marca = { guardado: false };
   try {
+    if (preguntar && fuente) return await preguntarAviso(n, texto, o, cuando, fuente);
     return await registrar(n, texto, o, cuando, notaUsd, marca);
   } catch (e) {
     // Falló antes de guardar (la base no respondió): se suelta, para que el reintento del celular sí la registre.
@@ -88,6 +117,97 @@ export async function procesarNotificacion(texto: string, opciones?: string | nu
   }
 }
 
+/**
+ * Qué hacer con un aviso que parece plata:
+ *  - Banco, billetera o SMS/correo del banco, y lo dice claro → se registra.
+ *  - Lo mismo, pero dudoso ("¿Reconoces esta compra?", un monto enorme) → se pregunta.
+ *  - Otra app (Uber, una tienda, un celular que dice ser el banco) → se pregunta, y solo si lo dice sin duda.
+ *  - El sistema del celular, un amigo por SMS → se ignora.
+ */
+export function decidir(n: Notificacion, f: Fuente, regla: 'confiar' | 'ignorar' | null): 'registrar' | 'preguntar' | 'ignorar' {
+  if (regla === 'ignorar') return 'ignorar';
+  if (regla === 'confiar' || esDeBanco(f)) return n.segura ? 'registrar' : 'preguntar';
+  if (f.clase === 'nunca' || (f.clase === 'sms' && f.remitente === 'otro')) return 'ignorar';
+  return n.firme ? 'preguntar' : 'ignorar';
+}
+
+/** "¿Lo anoto?": queda esperando tu respuesta en Telegram y en el inicio de Pilas. */
+async function preguntarAviso(n: Notificacion, texto: string, o: OpcionesAuto, cuando: Date, f: Fuente): Promise<ResultadoAuto> {
+  const resumen = describir(n);
+  const dir = n.tipo === 'ingreso' || n.tipo === 'devolucion' ? 'entra' : 'sale';
+  // El banco ya lo avisó, o ya lo anotaste: no hay nada que preguntar
+  if (await db.autoDeOtroCanal(dir, n.monto, o.paquete || o.app || '', bancoEnTexto(o.app ?? '')?.id ?? n.banco, cuando, 30)) return { ok: false, motivo: 'repetida', resumen };
+  if (await db.manualReciente(dir, n.monto, cuando, o.paquete || o.app || '')) return { ok: false, motivo: 'ya_registrado', resumen };
+  const id = await db.guardarDudoso({ texto, app: o.app ?? null, paquete: o.paquete ?? null, clave: f.clave, nombre: f.nombre, resumen, cuando });
+  if (!id) return { ok: false, motivo: 'repetida', resumen };
+  return { ok: false, motivo: 'por_confirmar', resumen, respuesta: tarjetaDudoso({ id, nombre: f.nombre, resumen, texto, deBanco: esDeBanco(f) }) };
+}
+
+export function tarjetaDudoso(a: { id: number; nombre: string; resumen: string; texto: string; deBanco?: boolean }): Tarjeta {
+  return {
+    texto: `🤔 <b>¿Lo anoto?</b> ${esc(a.resumen)}\nLo vi en <b>${esc(a.nombre)}</b> y no estoy seguro de que sea un movimiento:\n<i>${esc(a.texto.slice(0, 200))}</i>`,
+    botones: [
+      [{ texto: 'Sí, anótalo', dato: `pr:s:${a.id}` }, { texto: 'No era', dato: `pr:n:${a.id}` }],
+      // De tu banco siempre se lee: ahí solo se responde esta
+      ...(a.deBanco ? [] : [[{ texto: 'Sí, y siempre de aquí', dato: `pr:c:${a.id}` }, { texto: `No leer más ${a.nombre}`.slice(0, 40), dato: `pr:x:${a.id}` }]]),
+    ],
+  };
+}
+
+type RespuestaBoton = { aviso: string; texto?: string; botones?: Boton[][] };
+
+/** Botones de "¿Lo anoto?" (pr:) y "No era un movimiento" (na:). Devuelve null si el dato no es de aquí. */
+export async function botonAviso(dato: string): Promise<RespuestaBoton | null> {
+  let m = dato.match(/^pr:([sncx]):(\d+)$/);
+  if (m) {
+    const accion = m[1], id = Number(m[2]);
+    const a = await db.responderDudoso(id, accion === 's' || accion === 'c' ? 'si' : 'no');
+    if (!a) return { aviso: 'Ya la habías respondido', texto: '<i>Esa ya la habías respondido.</i>', botones: [] };
+    if (accion === 'x') {
+      await db.guardarRegla(a.clave, a.nombre, 'ignorar');
+      return { aviso: 'Listo', texto: `No vuelvo a leer <b>${esc(a.nombre)}</b>. No anoté nada.`, botones: [] };
+    }
+    if (accion === 'n') {
+      await db.ignorarPlantilla(plantilla(a.texto));
+      return { aviso: 'No lo anoté', texto: `No lo anoté: <i>${esc(a.resumen)}</i>. Si llega otro igual, no te pregunto.`, botones: [] };
+    }
+    if (accion === 'c') await db.guardarRegla(a.clave, a.nombre, 'confiar');
+    try {
+      const r = await procesarNotificacion(a.texto, { app: a.app, paquete: a.paquete, cuando: new Date(a.cuando), id: `confirmado:${id}`, confirmada: true });
+      const nota = accion === 'c' ? `\n<i>Desde ahora anoto solo lo que avise ${esc(a.nombre)}.</i>` : '';
+      if (r.ok) {
+        const t = typeof r.respuesta === 'string' ? { texto: r.respuesta, botones: [] } : r.respuesta;
+        return { aviso: 'Anotado', texto: t.texto + nota, botones: t.botones };
+      }
+      return { aviso: 'Ya lo tenías', texto: (r.motivo === 'ya_registrado' && r.respuesta) || `Ya lo tenías anotado: <i>${esc(a.resumen)}</i>. No lo dupliqué.${nota}`, botones: [] };
+    } catch (e) {
+      await db.reabrirDudoso(id); // la base falló: el botón sigue sirviendo
+      throw e;
+    }
+  }
+  m = dato.match(/^na:([gicta]):(\d+)$/);
+  if (m) {
+    const r = await db.borrarAuto(`${m[1]}:${m[2]}`);
+    if (!r.borrado) return { aviso: 'Ya no existe', texto: '<i>Este movimiento ya no existe.</i>', botones: [] };
+    const leida = r.texto ? leerNotificacion(r.texto, r.app) : null;
+    const f = r.texto ? fuenteDe(r.paquete, r.app, r.texto) : null;
+    // De un banco que dice "Pagaste $20.000 en D1" no se aprende: la próxima compra en D1 sí será de verdad.
+    const aprende = Boolean(f && !(esDeBanco(f) && leida?.segura));
+    if (aprende) await db.ignorarPlantilla(plantilla(r.texto!));
+    return {
+      aviso: 'Borrado',
+      texto: `✓ Lo borré y la plata volvió a como estaba.${aprende ? ' Si llega otro aviso igual, no lo anoto.' : ''}`,
+      botones: [],
+    };
+  }
+  return null;
+}
+
+/** El botón para corregir algo que se registró solo y no era plata. */
+const noEra = (ref: string): Boton => ({ texto: 'No era un movimiento', dato: `na:${ref}` });
+
+const conNoEra = (texto: string, ref: string | null): string | Tarjeta => (ref ? { texto, botones: [[noEra(ref)]] } : texto);
+
 async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando: Date, notaUsd: string, marca: { guardado: boolean }): Promise<ResultadoAuto> {
 
   const fuente = o.paquete || o.app || 'telegram';
@@ -96,7 +216,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
   const dir: 'sale' | 'entra' = n.tipo === 'ingreso' || n.tipo === 'devolucion' ? 'entra' : 'sale';
 
   // Pago a una tarjeta o crédito: es un abono a la deuda, no un gasto
-  if (n.tipo === 'pago_tarjeta') return pagoATarjeta(n, texto, { fuente, banco, bancoApp: o.app ? bancoEnTexto(o.app)?.id ?? null : null, cuando, marca });
+  if (n.tipo === 'pago_tarjeta') return pagoATarjeta(n, texto, { fuente, banco, bancoApp: o.app ? bancoEnTexto(o.app)?.id ?? null : null, cuando, marca, app: o.app ?? null });
 
   // 2) La misma plata ya llegó por otro canal (push + SMS + correo)
   const otroCanal = await db.autoDeOtroCanal(dir, n.monto, fuente, banco, cuando);
@@ -111,7 +231,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
 
   const anotar = async (clase: string, ref: string | null, cuentaId: number | null = null) => {
     marca.guardado = true;
-    await db.anotarAuto({ dir, clase, monto: n.monto, fuente, banco, comercio: n.comercio, ref, cuentaId, fecha: cuando });
+    await db.anotarAuto({ dir, clase, monto: n.monto, fuente, banco, comercio: n.comercio, ref, cuentaId, fecha: cuando, texto, app: o.app });
   };
 
   // 3) Ya lo anotaste a mano hace poco
@@ -159,7 +279,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
         const h2 = despues.find((c) => c.id === hacia.id);
         return {
           ok: true, resumen: `Pasaste ${pesos(n.monto)} de ${desde.nombre} a ${hacia.nombre}`,
-          respuesta: `🔁 Pasaste ${pesos(n.monto)} de <b>${esc(desde.nombre)}</b> (${pesos(d2?.saldo ?? 0)}) a <b>${esc(hacia.nombre)}</b> (${pesos(h2?.saldo ?? 0)}).\nVi las dos notificaciones: no es gasto ni ingreso, solo cambiaste de bolsillo.`,
+          respuesta: conNoEra(`🔁 Pasaste ${pesos(n.monto)} de <b>${esc(desde.nombre)}</b> (${pesos(d2?.saldo ?? 0)}) a <b>${esc(hacia.nombre)}</b> (${pesos(h2?.saldo ?? 0)}).\nVi las dos notificaciones: no es gasto ni ingreso, solo cambiaste de bolsillo.`, t ? `t:${t}` : null),
         };
       }
     }
@@ -185,7 +305,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
       const disponible = tarjeta.cupo ? tarjeta.cupo - tarjeta.saldo - n.monto : null;
       return {
         ok: true, resumen: `Compra con ${tarjeta.nombre}: ${n.comercio ?? ''} ${pesos(n.monto)}`,
-        respuesta: `💳 <b>${esc(n.comercio ?? 'Compra')}</b> · ${pesos(n.monto)} con <b>${esc(tarjeta.nombre)}</b>${disponible !== null ? `\nCupo disponible: ${pesos(disponible)}` : ''}\n<i>${NOTA} Si fue a cuotas, corrígelo en Billetera.</i>`,
+        respuesta: conNoEra(`💳 <b>${esc(n.comercio ?? 'Compra')}</b> · ${pesos(n.monto)} con <b>${esc(tarjeta.nombre)}</b>${disponible !== null ? `\nCupo disponible: ${pesos(disponible)}` : ''}\n<i>${NOTA} Si fue a cuotas, corrígelo en Billetera.</i>`, r ? `c:${r.compraId}` : null),
       };
     }
     const concepto = conceptoDe(n, texto);
@@ -222,7 +342,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
     if (t) await db.fecharMovimiento('transferencias', t, cuando);
     return {
       ok: true, resumen: `Retiro ${pesos(n.monto)}`,
-      respuesta: `🏧 Retiraste ${pesos(n.monto)}${desde ? ` de <b>${esc(desde.nombre)}</b>` : ''}. Pasó a tu <b>Efectivo</b> (${pesos(efectivo.saldo + n.monto)}).\n<i>${NOTA}</i>`,
+      respuesta: conNoEra(`🏧 Retiraste ${pesos(n.monto)}${desde ? ` de <b>${esc(desde.nombre)}</b>` : ''}. Pasó a tu <b>Efectivo</b> (${pesos(efectivo.saldo + n.monto)}).\n<i>${NOTA}</i>`, t ? `t:${t}` : null),
     };
   }
 
@@ -236,7 +356,7 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
     if (t) await db.fecharMovimiento('transferencias', t, cuando);
     return {
       ok: true, resumen: `Transferencia ${pesos(n.monto)}`,
-      respuesta: `🔁 Pasaste ${pesos(n.monto)} de <b>${esc(cuenta.nombre)}</b> a <b>${esc(destino.nombre)}</b>.\n<i>${NOTA}</i>`,
+      respuesta: conNoEra(`🔁 Pasaste ${pesos(n.monto)} de <b>${esc(cuenta.nombre)}</b> a <b>${esc(destino.nombre)}</b>.\n<i>${NOTA}</i>`, t ? `t:${t}` : null),
     };
   }
   const concepto = n.destino4 ? `Transferencia a cuenta *${n.destino4}` : 'Transferencia';
@@ -253,10 +373,10 @@ async function registrar(n: Notificacion, texto: string, o: OpcionesAuto, cuando
  */
 async function pagoATarjeta(
   n: Notificacion, texto: string,
-  c: { fuente: string; banco: string | null; bancoApp: string | null; cuando: Date; marca: { guardado: boolean } },
+  c: { fuente: string; banco: string | null; bancoApp: string | null; cuando: Date; marca: { guardado: boolean }; app: string | null },
 ): Promise<ResultadoAuto> {
   const anotar = (ref: string | null, cuentaId: number | null, clase = 'pago_tarjeta') =>
-    db.anotarAuto({ dir: 'sale', clase, monto: n.monto, fuente: c.fuente, banco: c.banco, comercio: null, ref, cuentaId, fecha: c.cuando });
+    db.anotarAuto({ dir: 'sale', clase, monto: n.monto, fuente: c.fuente, banco: c.banco, comercio: null, ref, cuentaId, fecha: c.cuando, texto, app: c.app });
   const [cuentas, deudas] = await Promise.all([db.cuentas(), db.deudas()]);
   const bancoTexto = bancoEnTexto(texto)?.id ?? null;
   const tarjeta =
@@ -311,6 +431,7 @@ async function pagoATarjeta(
     lineas.push('', '<b>¿De qué cuenta salió?</b>');
     botones.push(...filas(cuentas.slice(0, 9).map((x) => ({ texto: x.nombre, dato: `pa:${r.abonoId}:${x.id}` })), 3), [{ texto: 'No descontar', dato: 'nd' }]);
   }
+  if (r) botones.push([noEra(`a:${r.abonoId}`)]);
   return { ok: true, resumen: `Pago a ${tarjeta.nombre} ${pesos(n.monto)}`, respuesta: { texto: lineas.join('\n'), botones } };
 }
 

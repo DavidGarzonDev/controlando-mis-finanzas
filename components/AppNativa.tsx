@@ -84,6 +84,8 @@ async function activar(e: EstadoApp): Promise<string | null> {
 const MOTIVOS: Record<string, string> = {
   enviada: 'la mandó a tu Pilas',
   sin_plata: 'no traía plata',
+  no_es_banco: 'no es un banco y no decía un pago claro',
+  sistema: 'es del celular o de un juego, nunca se lee',
   resumen_sin_plata: 'resumen sin plata',
   repetida: 'repetida, no se duplicó',
   apagada: 'apagaste esta app',
@@ -98,7 +100,8 @@ const ESTADOS: Record<string, string> = {
   repetida: 'Ya había llegado por otro lado: no se duplicó',
   ya_registrado: 'Ya lo habías anotado: no se duplicó',
   no_es_movimiento: 'No era un movimiento',
-  ignorada: 'Ignorada (chat)',
+  ignorada: 'No se anotó',
+  por_confirmar: 'Tenía dudas: te pregunté antes de anotarla',
   limite: 'Demasiadas en una hora',
 };
 
@@ -172,7 +175,7 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
               </ol>
             </div>
           ) : e.escuchando ? (
-            <p className="nota">Escuchando: ha visto {e.vistas ?? 0} {e.vistas === 1 ? 'notificación' : 'notificaciones'}{e.ultimaVista ? `, la última ${hace(e.ultimaVista)}` : ''}. Solo las de plata salen del celular.</p>
+            <p className="nota">Escuchando: ha visto {e.vistas ?? 0} {e.vistas === 1 ? 'notificación' : 'notificaciones'}{e.ultimaVista ? `, la última ${hace(e.ultimaVista)}` : ''}. Solo las de plata salen del celular; si no es de un banco, te pregunta antes de anotar.</p>
           ) : null}
           <div className="invitacion-botones">
             <button className="btn chico" onClick={() => { setPrueba('Probando…'); app.probar(); }}>Probar</button>

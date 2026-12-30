@@ -31,6 +31,10 @@ export type Notificacion = {
   destino4: string | null;
   /** true si dice que fue con tarjeta de crédito. */
   credito: boolean;
+  /** true si lo dice sin duda (un verbo en pasado o el formato del banco). Si es false, Pilas pregunta antes de anotar. */
+  segura: boolean;
+  /** Un verbo en pasado y nada raro: sirve hasta para apps que no son bancos ("Pagaste $18.000 por tu viaje"). */
+  firme: boolean;
 };
 
 /** Palabra completa, con tildes: `\b` de JavaScript no las entiende. */
@@ -63,13 +67,27 @@ const PENDIENTE = palabra('te (?:est[aá] )?(?:pidi[oó]|cobrando|solicit[\\p{L}
 const INFORMATIVO = palabra('preaprobad[\\p{L}]*|cupo disponible|recuerda que');
 const PROMO = palabra('promo[\\p{L}]*|descuento|sorteo|oferta|gana(?:r|s)?|participa|cashback|beneficio');
 
+/** Habla de algo que podría pasar: "Haz tu primera compra de $50.000", "Con un pago de $30.000 obtén…", "Tu próximo cobro". */
+const CONDICIONAL = palabra('haz|realiza|obt[eé]n|aprovecha|solicita|puedes|podr[aá]s|pr[oó]xim[ao]s?|ser[aá]|ser[aá]n|se (?:har[aá]|cobrar[aá]|debitar[aá])|te (?:cobraremos|debitaremos|descontaremos)|vamos a|por cada|si (?:compras|pagas|recibes|env[ií]as|recargas)|cuando (?:compres|pagues|recibas)|hasta (?:por )?(?=\\$)|desde (?=\\$)|a partir de|o m[aá]s|mayor(?:es)? (?:a|de)|m[ií]nim[ao]s? de|ll[eé]vate|disfruta|invita|refiere|con[oó]ce|descubre|ma[ñn]ana|cotiza|simula');
+/** Plata que no es plata: bonos, puntos, cupones, monedas de juegos. */
+const NO_ES_PLATA = /(?:\$|COP)\s?\d[\d.,]*\s*(?:mil\s*)?(?:de|en|para)\s+(?:descuentos?|bonos?|cup[oó]n(?:es)?|cr[eé]ditos?|puntos|regalo|monedas|premios?|tu pr[oó]xim[ao])(?!\p{L})/iu;
+const COMPRASTE = palabra('compraste|pagaste|compra (?:aprobada|exitosa|por)');
+/** Del celular, no de la plata: batería, almacenamiento, datos… */
+const DEL_CELULAR = palabra('bater[ií]a|cargador|cargando|ahorro de energ[ií]a|almacenamiento|actualizaci[oó]n (?:disponible|del sistema)|datos m[oó]viles|bluetooth|wi-?fi|usb|temperatura|pasos|calor[ií]as');
+/** "¿Fuiste tú?", "¿Reconoces esta compra?": puede que no la hayas hecho. */
+const PREGUNTA = /¿[^?]{0,80}(?:fuiste|reconoces|hiciste|realizaste|pagaste|compraste|autorizas)[^?]{0,80}\?/iu;
+/** Cobros del banco que no traen verbo: "Cuota de manejo por $18.900", "Débito automático por…". */
+const CARGO_BANCO = palabra('cuota de manejo|d[eé]bito autom[aá]tico|debitamos|debitad[ao]|comisi[oó]n|cobro de|cargo (?:por|de)|transacci[oó]n por|recepci[oó]n');
+/** "Envío de $20.000 a Juan", "Nequi: Pago en D1 por…": el aviso EMPIEZA por el movimiento, no lo menciona de paso. */
+const TITULAR = /(?:^|[:.!]\s*)(?:compra|pago|env[ií]o|transferencia|retiro|consignaci[oó]n|recarga|dep[oó]sito|abono)\s+(?:pse\s+)?(?:de|a|en|con|por|desde|\$|COP)/iu;
+
 const PAGO_TARJETA = /(?<![\p{L}\d])(recibimos tu pago|(pago|abono|pagaste|abonaste)( de)?( \$ ?[\d.,]+)? (a|de|en|para) (tu |la )?(tarjeta|t\.? ?cr[eé]d\w*|cr[eé]dito)|pago (de|a) tu (tarjeta|cr[eé]dito|obligaci[oó]n))(?![\p{L}\d])/iu;
 const DEVOLUCION = palabra('te devolvimos|devoluci[oó]n|reembolso|reverso|reversi[oó]n|reintegro|anulaci[oó]n de (?:la )?compra');
 /** Nómina y salario: siempre entran, aunque digan "pago de". */
 const NOMINA = palabra('n[oó]mina|abono (?:a|en) tu cuenta|pago de (?:tu )?salario');
 const INGRESO = palabra('recibiste(?! (?:una? |el |tu )?(?:nuev[ao] )?(?:solicitud|c[oó]digo|mensaje|bono|cup[oó]n|descuento|beneficio|notificaci|factura|oferta|regalo|cr[eé]dito|[\\d.]+ puntos))|recibes|te lleg[oó]|te envi(?:[oó]|aron)|te transfiri(?:[oó]|eron)|te consign[\\p{L}]*|te abon[\\p{L}]*|te deposit[\\p{L}]*|te giraron|te pagaron|abonamos|recepci[oó]n (?:de )?(?:una )?transferencia|consignaci[oó]n (?:recibida|por|de|en)|transferencia (?:por [^.]{0,30})?recibida|dep[oó]sito (?:por|de|en|recibido)|ingres[oó] (?:dinero|plata|a tu cuenta)');
 const RETIRO = palabra('retiraste|retiro (?:en|por|de)|sacaste');
-const TRANSFERENCIA = palabra('transferiste|transferencia (?:de|por|exitosa|enviada)|env[ií]o exitoso');
+const TRANSFERENCIA = palabra('transferiste|transferencia (?:de|desde|por|exitosa|enviada)|env[ií]o exitoso');
 const RECARGA = palabra('recargaste|recarga (?:exitosa|por|de|a)');
 const GASTO = palabra('compraste|compra (?:aprobada|exitosa|realizada|por|de|en)|compra(?= (?:\\$|COP))|pagaste|pasaste|pago (?:exitoso|por|de|en|a)|enviaste|env[ií]o (?:de|por|a)|debitamos|d[eé]bito (?:autom[aá]tico|por|de)|cargo (?:por|de)|cobro (?:de|por)|cuota de manejo|comisi[oó]n (?:de|por)|pagos? pse|transacci[oó]n (?:aprobada|exitosa|por)|recargaste|recarga (?:exitosa|por|de|a)');
 
@@ -78,16 +96,51 @@ const DESTINO = /\b(?:en su cuenta|a (?:la|su) cuenta|a la llave|hacia|cuenta de
 /** "Saldo disponible $480.000", "Cupo: $1.200.000": montos que no son el del movimiento. */
 const OTRO_MONTO = /(?:saldo|cupo|disponible|l[ií]mite|pago m[ií]nimo|te quedan?|4x1000)[^$\d.;]{0,30}(?:\$|COP)\s?\d[\d.,]*/giu;
 
-/** "$45.000,00" → 45000 · "$45,000.00" → 45000 · "$ 1.250.000" → 1250000 · "COP 15000" · "45.000 COP" · "45.000 pesos" */
-export function montoDe(texto: string): number | null {
-  const m = texto.match(/(?:\$|COP)\s?(\d[\d.,]*)|(?<![\d.,])(\d[\d.,]*)\s?(?:COP|pesos)(?![\p{L}])/iu);
-  if (!m) return null;
-  // Si termina en dos dígitos después del último punto o coma, son centavos: fuera. El resto son miles.
-  const t = (m[1] ?? m[2]).replace(/[.,]$/, '').replace(/[.,]\d{2}$/, '');
-  const n = Number(t.replace(/[.,]/g, ''));
-  return Number.isFinite(n) && n > 0 ? n : null;
+/** Lo que va después de un número que NO es plata: "20 %", "$20 GB", "500 puntos". */
+const UNIDAD = String.raw`(?![\d.,]*\s?(?:%|por ciento|[KMGT]i?B\b|mAh\b|kWh\b|km\b|kg\b|puntos|monedas|minutos|horas|d[ií]as))`;
+const RE_MONTO = new RegExp(String.raw`(?:\$|(?<!\p{L})COP)\s?(\d[\d.,]*)${UNIDAD}(\s?mil(?:lones|l[oó]n)?(?!\p{L}))?|(?<![\d.,$])(\d[\d.,]*)(\s?mil(?:lones|l[oó]n)?)?(?:\s?de)?\s?(?:COP|pesos)(?!\p{L})`, 'giu');
+
+function aNumero(crudo: string, escala = ''): number | null {
+  let t = crudo.replace(/[.,]$/, '');
+  const e = Number(t.replace(/[.,]/g, '')) >= 1000 ? '' : escala.trim().toLowerCase(); // "$20.000 mil" es un error de quien escribe
+  let n: number;
+  if (e) {
+    // "$20 mil", "$1,5 millones"
+    n = (/^\d+[.,]\d{1,2}$/.test(t) ? Number(t.replace(',', '.')) : Number(t.replace(/[.,]/g, ''))) * (e === 'mil' ? 1000 : 1_000_000);
+  } else {
+    // Si termina en dos dígitos después del último punto o coma, son centavos: fuera. El resto son miles.
+    t = t.replace(/[.,]\d{2}$/, '');
+    n = Number(t.replace(/[.,]/g, ''));
+  }
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
 
+function montosDe(texto: string): { valor: number; en: number }[] {
+  return [...texto.matchAll(RE_MONTO)]
+    .map((m) => ({ valor: aNumero(m[1] ?? m[3], m[2] ?? m[4]), en: m.index }))
+    .filter((x): x is { valor: number; en: number } => x.valor !== null);
+}
+
+/** "$45.000,00" → 45000 · "$45,000.00" → 45000 · "$ 1.250.000" → 1250000 · "COP 15000" · "45.000 pesos" · "$20 mil" → 20000 */
+export function montoDe(texto: string): number | null {
+  return montosDe(texto)[0]?.valor ?? null;
+}
+
+/** Con varios montos en el texto, el del movimiento es el que va justo después del verbo ("Llevas $300.000 este mes. Compraste $20.000 en D1"). */
+function montoDelMovimiento(t: string): number | null {
+  const limpio = t.replace(OTRO_MONTO, (x) => ' '.repeat(x.length));
+  const ms = montosDe(limpio);
+  if (ms.length < 2) return ms[0]?.valor ?? null;
+  const verbo = limpio.search(HECHO) >= 0 ? limpio.search(HECHO) : limpio.search(AVISO);
+  return (verbo >= 0 ? ms.find((m) => m.en > verbo && m.en - verbo < 90) : undefined)?.valor ?? ms[0].valor;
+}
+
+/** Por debajo de esto no es una compra: es un porcentaje, una cantidad o un centavo de rendimientos. */
+const MINIMO = 100;
+/** Por encima de esto se pregunta: casi siempre es otra cosa (un cupo, un número de producto). */
+const MUY_ALTO = 50_000_000;
+
+const CON_TARJETA = /(?<!\p{L})(?:con|with)\s.*(?:visa|master|amex|american|diners|nu\b|d[eé]bito|cr[eé]dito|banc|nequi|davi|rappi|[•*·]{1,4}\s?\d{4}|\d{4}$)/iu;
 const SIGLAS = new Set(['SAS', 'KFC', 'EPM', 'ETB', 'UNE', 'PSE', 'SA', 'BBVA', 'GNB', 'TV', 'PC', 'LTDA', 'BBQ', 'DIAN', 'SOAT', 'EDS']);
 
 /** "EXITO CALLE 80" → "Exito Calle 80" (deja siglas como D1, KFC, SAS). */
@@ -152,13 +205,19 @@ export function leerNotificacion(texto: string, app?: string | null): Notificaci
   if (DELICADO.test(t) && !paso(t)) return null;
   if (RECHAZADO.test(t) && !/te devolvimos|reembols/i.test(t)) return null;
   if (PENDIENTE.test(t) && !firme(t)) return null;
-  if ((INFORMATIVO.test(t) || PROMO.test(t)) && !paso(t)) return null;
+  if (INFORMATIVO.test(t) && !paso(t)) return null;
+  const talVez = (PROMO.test(t) || CONDICIONAL.test(t)) && !firme(t);
+  if (talVez && !AVISO.test(t)) return null;
+  if (NO_ES_PLATA.test(t) && !COMPRASTE.test(t)) return null;
+  if (DEL_CELULAR.test(t) && !paso(t)) return null;
   // En dólares ("USD 15,99", "US$ 9.99"): se convierte después con la TRM
   const enDolares = /\b(usd|us\$|d[oó]lares?)\b/i.test(t) && !/\bCOP\b/.test(t) ? montoEnDolares(t) : null;
-  const monto = enDolares ? 0 : montoDe(t.replace(OTRO_MONTO, ' ')) ?? montoDe(t);
-  if (!enDolares && !monto) return null;
+  const monto = enDolares ? 0 : montoDelMovimiento(t);
+  if (enDolares ? enDolares.usd < 0.1 : !monto || monto < MINIMO) return null;
 
   const esWallet = /wallet/i.test(app ?? '');
+  // Wallet solo muestra "COMERCIO: $18.500 con Visa Bancolombia". Un anuncio o un pase no dice con qué tarjeta.
+  if (esWallet && !GASTO.test(t) && !CON_TARJETA.test(t)) return null;
   const tipo = tipoDe(t, esWallet);
   if (!tipo) return null;
 
@@ -182,6 +241,9 @@ export function leerNotificacion(texto: string, app?: string | null): Notificaci
     banco: bancoEnTexto(tipo === 'ingreso' ? t : t.replace(DESTINO, ' '))?.id ?? null,
     ultimos4,
     destino4,
+    segura: (firme(t) || AVISO.test(t) || NOMINA.test(t) || DEVOLUCION.test(t) || tipo === 'pago_tarjeta' || CARGO_BANCO.test(t) || TITULAR.test(t) || Boolean(comercioWallet))
+      && !talVez && !PREGUNTA.test(t) && !(PROMO.test(t) && tipo === 'ingreso') && (monto ?? 0) < MUY_ALTO,
+    firme: HECHO.test(t) && !PREGUNTA.test(t) && !PROMO.test(t) && !CONDICIONAL.test(t) && !DEL_CELULAR.test(t) && (Boolean(enDolares) || (monto ?? 0) >= 1000) && (monto ?? 0) < MUY_ALTO,
     credito: /\b(t\.?\s?cred|tarjeta de cr[eé]dito|cr[eé]dito)\b/i.test(t) && !/\b(d[eé]bito)\b/i.test(t),
   };
 }

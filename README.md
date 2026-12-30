@@ -117,6 +117,8 @@ La app **Pilas para Android** es tu Pilas completa en el celular (con tu huella)
 - Si llega sola y después la escribes (`almuerzo 22 mil`), le pone tu nombre en vez de crear otra.
 - Plata que pasas entre **tus** cuentas (sale de Nequi y entra a Bancolombia) queda como transferencia, no como gasto + ingreso.
 
+**Para que no se confunda:** solo registra sola la plata que avisa un banco, una billetera o un SMS/correo del banco. Los avisos del celular (batería, almacenamiento…) y los juegos nunca se leen, y un número sin pesos (`20 %`, `20 GB`) no cuenta. Si el aviso viene de otra app (Uber, una tienda) o tiene algo raro, te pregunta **¿Lo anoto?** en Telegram y en el inicio. ¿Anotó algo que no era? Toca **No era un gasto**: lo borra, devuelve la plata y, si no era de un banco, aprende a no repetirlo.
+
 **Privacidad:** solo salen del celular las notificaciones con un monto y una palabra de movimiento; nunca códigos de verificación ni chats. Van directo a **tu** Pilas con una llave que borras cuando quieras. En la app puedes apagar las apps que no sean de tus bancos. Detalles técnicos en [`android/README.md`](android/README.md).
 
 > iPhone no permite que una app lea las notificaciones de otras, así que esto solo funciona en Android. En iPhone puedes reenviarle al bot la notificación o el SMS del banco y la registra igual.

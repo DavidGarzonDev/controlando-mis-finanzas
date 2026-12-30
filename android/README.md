@@ -7,7 +7,8 @@
 - Como todo vive en tu Pilas, las mejoras llegan solas. Y la app nativa **se actualiza sola**: busca la versión nueva en *Releases*, revisa que esté firmada con la misma llave y la instala cuando sales de la app (Android 12+ sin preguntar desde la segunda vez; la primera, Android pide confirmar). Se activa una vez en *Registro automático → Activar actualizaciones automáticas*.
 
 - Hecha en Kotlin, **sin librerías de terceros**: solo lo que trae Android.
-- Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…). Las reglas están en `Filtro.kt` y son las mismas de `lib/notificaciones.ts`: si cambias una, cambia la otra y corre `npx tsx scripts/casos-notificaciones.ts`.
+- Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…). Las reglas están en `Filtro.kt` y son las mismas de `lib/notificaciones.ts`: si cambias una, cambia la otra y corre `npx tsx scripts/casos-notificaciones.ts` y `npx tsx scripts/casos-fuentes.ts`.
+- Los avisos del sistema (batería, almacenamiento…), los juegos y los SMS de personas **no salen del celular**. De una app que no es un banco solo sale lo que dice claro que pagaste o recibiste, y Pilas pregunta antes de anotarlo.
 - Van directo a la dirección de tu Pilas, con una llave que solo sirve para ese celular (la borras en la web y deja de funcionar).
 - Sin señal, quedan en cola y se mandan solas cuando vuelve el internet.
 

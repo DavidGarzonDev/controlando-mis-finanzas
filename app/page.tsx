@@ -17,7 +17,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
 
   // Todo va en una sola tanda: lo que tarda la página es la consulta más lenta, no la suma de todas.
   // La sesión se revisa a la vez; si no hay, se redirige sin mostrar nada (el middleware ya frenó a quien no trae cookie firmada).
-  const [, categoriasPropias, prestamos, debes, resumen, gastos, ingresos, deudas, fijos, porDia, historial, movCredito, cuentas, metas, transferencias, hormiga, suscripciones, patrimonio, meses, retos] =
+  const [, categoriasPropias, prestamos, debes, resumen, gastos, ingresos, deudas, fijos, porDia, historial, movCredito, cuentas, metas, transferencias, hormiga, suscripciones, patrimonio, meses, retos, avisos] =
     await Promise.all([
       exigirSesionPagina(),
       db.categoriasPropias(),
@@ -39,6 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       patrimonioAlDia,
       db.mesesConDatos(),
       cargarRetos(),
+      esActual ? db.avisosDudosos() : [],
     ]);
 
   return (
@@ -63,6 +64,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       suscripciones={suscripciones}
       patrimonio={patrimonio}
       retos={retos}
+      avisos={avisos}
       consejos={generarConsejos(resumen, deudas, fijos, { metas, hormiga, suscripciones })}
       hoy={hoyEnColombia()}
     />

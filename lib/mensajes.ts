@@ -127,7 +127,8 @@ export async function tarjetaGasto(id: number, o: { extra?: string[]; abierto?: 
   if (preguntas.length) lineas.push('', ...preguntas.map((p) => `<b>${p}</b>`));
   const acciones: Boton[] = [{ texto: 'Categoría', dato: `k:${id}` }];
   if (cuenta && cuentas.length >= 2) acciones.push({ texto: 'Cuenta', dato: `a:g:${id}` });
-  acciones.push({ texto: 'Deshacer', dato: `d:g:${id}` });
+  // Lo que se registró solo: borrarlo así también enseña a no volver a leer avisos como ese
+  acciones.push(g.origen === 'auto' ? { texto: 'No era un gasto', dato: `na:g:${id}` } : { texto: 'Deshacer', dato: `d:g:${id}` });
   botones.push(acciones);
   // Pagaste la cuenta de varios (almuerzo, salida, taxi, mercado): se puede dividir
   if (!division && g.categoria !== 'Ajuste' && g.monto >= 4_000 && /^(Comida|Salidas|Transporte|Compras|Hogar|Servicios)$/.test(g.categoria)) {
@@ -178,7 +179,7 @@ export async function tarjetaIngreso(id: number, o: { abierto?: Abierto } = {}):
   if (preguntas.length) lineas.push('', ...preguntas.map((p) => `<b>${p}</b>`));
   const acciones: Boton[] = [];
   if (cuenta && cuentas.length >= 2) acciones.push({ texto: 'Cuenta', dato: `a:i:${id}` });
-  acciones.push({ texto: 'Deshacer', dato: `d:i:${id}` });
+  acciones.push(i.auto ? { texto: 'No era un ingreso', dato: `na:i:${id}` } : { texto: 'Deshacer', dato: `d:i:${id}` });
   botones.push(acciones);
   return { texto: lineas.join('\n'), botones };
 }
