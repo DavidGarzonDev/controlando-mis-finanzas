@@ -14,7 +14,10 @@ type Nativo = {
   guardarArchivo(nombre: string, tipo: string, texto: string): boolean;
   puedeAvisar(): boolean;
   pedirAvisar(): void;
-  avisosDelDia(activos: boolean): void;
+  sitioAnterior(): string;
+  traerDe(sitio: string): void;
+  leerTraido(): string;
+  borrarTraido(): void;
   lista(): void;
 };
 
@@ -26,7 +29,12 @@ export const fallo = (id: string) => nativo()?.fallo?.(id);
 export const avisar = (a: Aviso) => nativo()?.avisar?.(JSON.stringify(a));
 export const puedeAvisar = () => nativo()?.puedeAvisar?.() ?? true;
 export const pedirAvisar = () => nativo()?.pedirAvisar?.();
-export const avisosDelDia = (si: boolean) => nativo()?.avisosDelDia?.(si);
+/** La dirección de la Pilas de internet que ya usaba esta app ("" si nunca). */
+export const sitioAnterior = () => nativo()?.sitioAnterior?.() ?? '';
+/** Abre esa Pilas para que entres y descarga tus datos. Avisa con el evento "pilas-traido". */
+export const traerDe = (sitio: string) => nativo()?.traerDe?.(sitio);
+export const leerTraido = () => nativo()?.leerTraido?.() ?? '';
+export const borrarTraido = () => nativo()?.borrarTraido?.();
 export const guardarRespaldo = (json: string) => nativo()?.guardarRespaldo?.(json) ?? false;
 export const leerRespaldoGuardado = () => nativo()?.leerRespaldo?.() ?? '';
 /** Cuándo se guardó la última copia automática (0 = nunca). */

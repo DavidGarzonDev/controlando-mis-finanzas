@@ -63,7 +63,7 @@ async function abrir(): Promise<PGlite> {
   if (!localStorage.getItem(CREADA)) {
     // Primera vez: la base ya viene creada dentro de la app (crearla en el celular tarda varios segundos)
     try {
-      const semilla = await (await fetch('/base.tar.gz')).blob();
+      const semilla = await (await fetch('/base.bin')).blob();
       disco = new Disco(NOMBRE);
       return await PGlite.create({ fs: disco, loadDataDir: semilla });
     } catch (e) {

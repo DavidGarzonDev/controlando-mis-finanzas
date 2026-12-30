@@ -27,7 +27,7 @@ object PaginaLocal {
 
     private val TIPOS = mapOf(
         "html" to "text/html", "js" to "text/javascript", "css" to "text/css", "wasm" to "application/wasm",
-        "png" to "image/png", "woff2" to "font/woff2", "svg" to "image/svg+xml", "data" to "application/octet-stream", "gz" to "application/gzip",
+        "png" to "image/png", "woff2" to "font/woff2", "svg" to "image/svg+xml", "data" to "application/octet-stream", "bin" to "application/octet-stream",
     )
 
     fun responder(c: Context, ruta: String?): WebResourceResponse {

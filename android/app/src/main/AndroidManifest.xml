@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Solo lo necesario: internet para abrir TU Pilas y mandarle las compras, y saber si hay señal para reintentar. -->
+    <!-- Internet: solo para actualizar la app, el dólar del día, los logos y (si la activas) la inteligencia artificial -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Avisarte lo que anotó y preguntarte cuando tiene dudas -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Bloqueo con tu huella, rostro o PIN al abrir Pilas -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Para que Pilas se actualice sola (solo instala versiones firmadas con su misma llave) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/copia_reglas"
+        android:fullBackupContent="@xml/copia_google"
         android:icon="@mipmap/ic_launcher"
-        android:label="Pilas"
+        android:label="${nombreApp}"
         android:supportsRtl="false"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Pilas"
         android:usesCleartextTraffic="false">
 
         <activity
@@ -28,20 +32,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- pilas://conectar?u=https://tu-pilas.vercel.app&k=pil_… (botón "Abrir en la app" de la web) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="pilas" android:host="conectar" />
-            </intent-filter>
         </activity>
+
+        <!-- Traer los datos de la Pilas de internet (una sola vez) -->
+        <activity
+            android:name=".TraerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Lee las notificaciones (solo si tú le das el permiso en Ajustes) -->
         <service
             android:name=".LectorService"
             android:exported="true"
-            android:label="Pilas"
+            android:label="${nombreApp}"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -57,7 +61,18 @@
             android:name=".ResultadoInstalacion"
             android:exported="false" />
 
-        <!-- Reintenta lo que no se pudo mandar (sin señal) cuando vuelva el internet -->
+        <!-- Los botones de las notificaciones de Pilas (Sí, anótalo / No era) -->
+        <receiver
+            android:name=".BotonAviso"
+            android:exported="false" />
+
+        <!-- El aviso de la mañana y la copia del día -->
+        <service
+            android:name=".DiaJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Lee lo que haya quedado en la fila -->
         <service
             android:name=".ReintentoJob"
             android:exported="false"

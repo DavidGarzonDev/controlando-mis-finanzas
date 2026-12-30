@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { ArrowRight, Bell, Check, FolderOpen, Plus, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Bell, Check, CloudDownload, FolderOpen, Plus, ShieldCheck } from 'lucide-react';
 import { appNativa, useApp } from '../../components/AppNativa';
 import { SelloBanco } from '../../components/Plastico';
 import { bancoPorId } from '../../lib/bancos';
@@ -8,7 +8,7 @@ import { leerRespaldo, type Respaldo } from '../../lib/respaldo';
 import { avisarCambio } from './cambios';
 import { abrirArchivo, deCero, describir, empezar, empezarDeCero, restaurar } from './copias';
 import { asegurarEsquema } from './motor';
-import { leerRespaldoGuardado, pedirAvisar, puedeAvisar } from './nativo';
+import { borrarTraido, leerRespaldoGuardado, leerTraido, pedirAvisar, puedeAvisar, sitioAnterior, traerDe } from './nativo';
 
 const COMUNES = ['efectivo', 'nequi', 'bancolombia', 'nu', 'daviplata', 'davivienda', 'bogota', 'bbva', 'lulo', 'cajasocial', 'avvillas', 'colpatria', 'falabella', 'rappi'];
 const conPuntos = (v: string) => { const d = v.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10); return d ? Number(d).toLocaleString('es-CO') : ''; };
@@ -32,9 +32,24 @@ function Inicio({ guardada, seguir, antes, listo }: { guardada: Respaldo | null;
   const [copia, setCopia] = useState<Respaldo | null>(guardada);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const antesUsaba = useMemo(() => sitioAnterior(), []);
+  const [sitio, setSitio] = useState(antesUsaba);
+  const [yaUsaba, setYaUsaba] = useState(Boolean(antesUsaba) && !guardada);
+
+  useEffect(() => {
+    const traido = (e: Event) => {
+      const d = (e as CustomEvent<{ ok: boolean; motivo: string }>).detail;
+      const r = d.ok ? leerRespaldo(leerTraido()) : null;
+      borrarTraido();
+      if (r) { setCopia(r); setError(''); } else setError(d.ok ? 'Los datos llegaron incompletos. Inténtalo otra vez.' : d.motivo);
+    };
+    window.addEventListener('pilas-traido', traido);
+    return () => window.removeEventListener('pilas-traido', traido);
+  }, []);
+
   return (
     <>
-      <h1>{copia ? 'Encontré tus datos' : 'Tu plata, bajo control'}</h1>
+      <h1>{copia ? 'Encontré tus datos' : yaUsaba ? 'Trae tus datos' : 'Tu plata, bajo control'}</h1>
       {copia ? (
         <>
           <p>{describir(copia)}.</p>
@@ -46,11 +61,21 @@ function Inicio({ guardada, seguir, antes, listo }: { guardada: Respaldo | null;
           }}>{ocupado ? 'Trayendo tus datos…' : 'Usar estos datos'}</button>
           <button className="enlace" onClick={() => { empezarDeCero(); setCopia(null); }}>Empezar de cero</button>
         </>
+      ) : yaUsaba ? (
+        <>
+          <p>Ahora todo Pilas vive en este celular. Trae lo que tienes en tu Pilas de internet: entras como siempre y yo hago el resto. Allá no se borra nada.</p>
+          <form className="campo" onSubmit={(e) => { e.preventDefault(); setError(''); traerDe(sitio); }}>
+            {!antesUsaba && <><span>Dirección de tu Pilas</span><input value={sitio} onChange={(e) => setSitio(e.target.value)} placeholder="tu-pilas.vercel.app" inputMode="url" autoCapitalize="none" autoComplete="off" /></>}
+            <button className="btn primario grande" disabled={!sitio.trim()}><CloudDownload size={18} aria-hidden /> Traer mis datos</button>
+          </form>
+          <button className="btn grande" onClick={() => archivo.current?.click()}><FolderOpen size={18} aria-hidden /> Abrir un archivo de copia</button>
+          <button className="enlace" onClick={() => { setYaUsaba(false); setError(''); }}>Empezar de cero</button>
+        </>
       ) : (
         <>
-          <p>Pilas anota tus compras sola leyendo los avisos de tu banco. Todo queda en este celular, sin cuentas ni claves.</p>
+          <p>Pilas anota tus compras sola leyendo los avisos de tu banco. Sin registrarte y sin claves.</p>
           <button className="btn primario grande" onClick={seguir}>Empezar <ArrowRight size={18} aria-hidden /></button>
-          <button className="btn grande" onClick={() => archivo.current?.click()}><FolderOpen size={18} aria-hidden /> Ya usaba Pilas: abrir mi copia</button>
+          <button className="btn grande" onClick={() => setYaUsaba(true)}>Ya usaba Pilas</button>
         </>
       )}
       <input ref={archivo} type="file" accept="application/json,.json" hidden onChange={async (e) => {
@@ -61,7 +86,7 @@ function Inicio({ guardada, seguir, antes, listo }: { guardada: Respaldo | null;
         try { setCopia(await abrirArchivo(f)); } catch (x) { setError((x as Error).message); }
       }} />
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="nota"><ShieldCheck size={16} aria-hidden /> Tus datos no salen de tu celular.</p>
+      <p className="nota"><ShieldCheck size={16} aria-hidden /> Tus datos quedan en tu celular, no en un servidor de Pilas.</p>
     </>
   );
 }

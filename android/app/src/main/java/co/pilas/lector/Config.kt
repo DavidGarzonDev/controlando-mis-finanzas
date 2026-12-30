@@ -6,7 +6,7 @@ import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Lo que la app recuerda: a qué Pilas manda, su llave, las apps apagadas y lo último que pasó. */
+/** Lo que la app recuerda: si el registro automático está prendido, las apps apagadas y lo último que pasó. */
 object Config {
     private const val ARCHIVO = "pilas"
     private const val MAX_HISTORIAL = 40
@@ -14,23 +14,12 @@ object Config {
 
     fun prefs(c: Context): SharedPreferences = c.getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
 
+    /** ¿Está prendido el registro automático? Viene prendido: lo que falta es el permiso de Android. */
+    fun activo(c: Context): Boolean = prefs(c).getBoolean("activo", true)
+    fun activar(c: Context, si: Boolean) = prefs(c).edit().putBoolean("activo", si).apply()
+
+    /** La dirección de la Pilas de internet que usaba esta app antes (solo sirve para traer los datos). */
     fun sitio(c: Context): String = prefs(c).getString("sitio", "") ?: ""
-    fun llave(c: Context): String = prefs(c).getString("llave", "") ?: ""
-    fun conectado(c: Context): Boolean = sitio(c).isNotBlank() && llave(c).isNotBlank()
-
-    fun guardar(c: Context, sitio: String, llave: String) {
-        prefs(c).edit().putString("sitio", sitio.trimEnd('/')).putString("llave", llave).putString("error_llave", "").apply()
-    }
-
-    /** Olvida la llave del registro automático (y, si no es soloLlave, también la dirección de tu Pilas). */
-    fun desconectar(c: Context, soloLlave: Boolean = false) {
-        val e = prefs(c).edit().remove("llave").putString("error_llave", "")
-        if (!soloLlave) e.remove("sitio")
-        e.apply()
-    }
-
-    fun tieneSitio(c: Context): Boolean = sitio(c).startsWith("https://")
-    fun guardarSitio(c: Context, sitio: String) = prefs(c).edit().putString("sitio", sitio.trimEnd('/')).apply()
 
     /** "tu-pilas.vercel.app", "https://tu-pilas.vercel.app/entrar" → "https://tu-pilas.vercel.app" */
     fun normalizarSitio(texto: String): String? {
@@ -76,21 +65,6 @@ object Config {
     // ---------- Bloqueo con huella al abrir la app ----------
     fun bloqueo(c: Context): Boolean = prefs(c).getBoolean("bloqueo", true)
     fun cambiarBloqueo(c: Context, activo: Boolean) = prefs(c).edit().putBoolean("bloqueo", activo).apply()
-
-    /** "pilas://conectar?u=https://…&k=pil_…" → (sitio, llave). Acepta el enlace pegado con espacios alrededor. */
-    fun leerEnlace(texto: String): Pair<String, String>? {
-        val limpio = texto.trim()
-        if (!limpio.startsWith("pilas://")) return null
-        val uri = Uri.parse(limpio)
-        val sitio = uri.getQueryParameter("u")?.trim().orEmpty()
-        val llave = uri.getQueryParameter("k")?.trim().orEmpty()
-        if (!sitio.startsWith("https://") || llave.length < 20) return null
-        return sitio to llave
-    }
-
-    /** La llave dejó de servir (la borraste en la web): se avisa en la pantalla. */
-    fun errorLlave(c: Context): String = prefs(c).getString("error_llave", "") ?: ""
-    fun marcarErrorLlave(c: Context, mensaje: String) = prefs(c).edit().putString("error_llave", mensaje).apply()
 
     // ---------- Apps: cuáles han mandado movimientos y cuáles apagaste ----------
 

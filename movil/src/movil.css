@@ -64,3 +64,5 @@
 
 /* Los avisos se ven también encima del chat y los ajustes */
 .aviso-zona { z-index: 80; }
+
+.bienvenida .campo { width: 100%; text-align: left; }

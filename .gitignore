@@ -11,4 +11,4 @@ db/seed.sql
 
 # Página de la app del celular (se arma con: npm run movil)
 android/app/src/main/assets/
-movil/publico/base.tar.gz
+movil/publico/base.bin

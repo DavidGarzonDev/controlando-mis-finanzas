@@ -26,7 +26,7 @@ function androidFalso() {
     probar: () => window.PilasLocal.probar(), leerActuales: () => 0, buscarActualizacion() {}, reiniciarLector() {}, abrirInicioAutomatico() {},
     cola: () => JSON.stringify(a.cola), leida(id, estado, resumen, silenciar) { a.leidas.push({ id, estado, resumen, silenciar }); a.cola = a.cola.filter((x) => x.id !== id); salvar(); }, fallo(id) { a.fallos = (a.fallos ?? 0) + 1; salvar(); },
     avisar(x) { a.avisos.push(JSON.parse(x)); salvar(); }, guardarRespaldo(j) { a.respaldo = j; a.cuando = Date.now(); salvar(); return true; }, leerRespaldo: () => a.respaldo, infoRespaldo: () => String(a.cuando ?? 0),
-    guardarArchivo(n, t, x) { a.archivo = { n, t, x }; return true; }, puedeAvisar: () => true, pedirAvisar() {}, avisosDelDia() {}, lista() {},
+    guardarArchivo(n, t, x) { a.archivo = { n, t, x }; return true; }, puedeAvisar: () => true, pedirAvisar() {}, lista() {}, hecho() {}, sitioAnterior: () => a.sitio ?? '', leerTraido: () => a.traido ?? '', borrarTraido() { a.traido = ''; }, traerDe(s) { a.pedido = s; a.traido = a.nube; window.dispatchEvent(new CustomEvent('pilas-traido', { detail: { ok: Boolean(a.nube), motivo: 'No encontré esa Pilas' } })); },
   };
 }
 
@@ -72,6 +72,12 @@ function androidFalso() {
     await p.getByRole('button', { name: 'Abrir Pilas' }).click();
     await p.getByRole('button', { name: 'Registrar', exact: true }).waitFor();
     paso('primera vez: cuentas, permiso y adentro');
+
+    // Abrir el chat desde una notificación
+    await p.evaluate(() => window.PilasLocal.abrirChat());
+    await p.locator('.chat').waitFor();
+    await p.goBack();
+    await p.locator('.chat').waitFor({ state: 'detached' });
 
     // 2. Notificaciones que llegan solas
     await p.evaluate(async () => {
@@ -186,8 +192,26 @@ function androidFalso() {
     await p2.getByRole('button', { name: 'Registrar', exact: true }).waitFor();
     await foto('10-restaurada'); await sinDesborde('restaurada');
     assert.match(await p2.evaluate(() => localStorage.getItem('pilas-foto')), /Tinto/);
-    await c2.close();
     paso('celular nuevo: encuentra la copia y queda igual');
+
+    // 9. Traer los datos de la Pilas de internet; lo que llegó antes espera en la fila
+    const c3 = await c2.newContext({ viewport: { width: 390, height: 844 } });
+    p = await c3.newPage();
+    p.on('pageerror', (e) => errores.push(e.message));
+    await p.addInitScript(androidFalso);
+    await p.addInitScript((r) => { const a = window.__android; if (!a.nube) { a.nube = r; a.sitio = 'https://mi-pilas.vercel.app'; a.cola.push({ id: 'z1', texto: 'Nequi: Pagaste $7.700 en CARULLA', app: 'Nequi', paquete: 'com.nequi.MobileApp', cuando: Date.now() }); } }, respaldo);
+    await p.goto(url);
+    await p.getByRole('button', { name: 'Traer mis datos' }).waitFor();
+    await foto('11-traer'); await sinDesborde('traer');
+    assert.equal((await android()).cola.length, 1, 'la compra espera a que termines');
+    await p.getByRole('button', { name: 'Traer mis datos' }).click();
+    await p.getByRole('button', { name: 'Usar estos datos' }).click();
+    await p.getByRole('button', { name: 'Dar permiso' }).click();
+    await p.getByRole('button', { name: 'Abrir Pilas' }).click();
+    await p.waitForFunction(() => /CARULLA/i.test(localStorage.getItem('pilas-foto') ?? '') && window.__android.cola.length === 0);
+    assert.match(await p.evaluate(() => localStorage.getItem('pilas-foto')), /Tinto/);
+    await c2.close();
+    paso('traer de internet: llegan los datos y después se lee lo que esperaba');
 
     assert.deepEqual(errores, [], 'sin errores en la consola');
     console.log('todo bien');

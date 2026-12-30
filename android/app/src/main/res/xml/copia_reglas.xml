@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 o más: en la nube y al pasar de un celular a otro, solo la copia de seguridad de Pilas -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="respaldo/pilas.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="respaldo/pilas.json" />
+    </device-transfer>
+</data-extraction-rules>

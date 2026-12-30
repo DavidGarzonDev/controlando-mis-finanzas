@@ -14,7 +14,7 @@ async function main() {
   await pg.exec('CHECKPOINT');
   const b = await pg.dumpDataDir('gzip');
   mkdirSync('movil/publico', { recursive: true });
-  writeFileSync('movil/publico/base.tar.gz', Buffer.from(await b.arrayBuffer()));
+  writeFileSync('movil/publico/base.bin', Buffer.from(await b.arrayBuffer()));
   console.log(`base inicial: ${(b.size / 1e6).toFixed(1)} MB`);
   await pg.close();
 }

@@ -13,8 +13,12 @@ android {
     namespace = "co.pilas.lector"
     compileSdk = 35
 
+    // "Pilas prueba": se instala al lado de la Pilas de siempre, sin tocarla
+    val prueba = System.getenv("PILAS_PRUEBA") == "1"
+
     defaultConfig {
-        applicationId = "co.pilas.lector"
+        applicationId = if (prueba) "co.pilas.lector.prueba" else "co.pilas.lector"
+        manifestPlaceholders["nombreApp"] = if (prueba) "Pilas prueba" else "Pilas"
         minSdk = 26
         targetSdk = 34
         versionCode = (System.getenv("PILAS_VERSION_CODE") ?: "1").toInt()
@@ -38,6 +42,9 @@ android {
             signingConfig = signingConfigs.findByName("pilas") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // La página de Pilas (npm run movil) ya viene comprimida: la base se lee tal cual
+    androidResources { noCompress += listOf("bin", "woff2") }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

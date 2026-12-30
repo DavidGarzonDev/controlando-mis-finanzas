@@ -13,7 +13,7 @@ import java.security.MessageDigest
 
 /**
  * Lee las notificaciones que aparecen en el celular. Las de plata (app del banco, SMS, correo)
- * se mandan a tu Pilas, que las registra solas sin duplicar. Todo lo demás se ignora y no sale del celular.
+ * quedan en la fila para que Pilas las anote sin duplicar. Todo lo demás se ignora. Nada sale del celular.
  */
 class LectorService : NotificationListenerService() {
 
@@ -31,7 +31,7 @@ class LectorService : NotificationListenerService() {
         Config.marcarLector(this)
         // Las notificaciones que ya están en la barra (por ejemplo, una compra de antes de dar el permiso)
         leerActivas()
-        Envio.enviarPendientes(this)
+        Cola.procesar(this)
     }
 
     override fun onListenerDisconnected() {
@@ -82,10 +82,11 @@ class LectorService : NotificationListenerService() {
         return antes != null && ahora - antes < 15_000
     }
 
-    /** true si era una notificación de plata (y quedó para mandarse o ya se había mandado). */
+    /** true si era una notificación de plata (y quedó en la fila o ya se había leído). */
     private fun leer(sbn: StatusBarNotification): Boolean {
         val paquete = sbn.packageName ?: return false
-        if (paquete == packageName) return false
+        // Ni las propias ni las de la versión de prueba de Pilas
+        if (paquete.startsWith("co.pilas.lector")) return false
         if (Filtro.esChat(paquete)) { Config.diagnosticar(this, paquete, "chat"); return false }
         val permitidaDesde = Config.permitidaDesde(this, paquete)
         val permitida = permitidaDesde > 0
@@ -103,7 +104,7 @@ class LectorService : NotificationListenerService() {
         }
         Config.anotarApp(this, paquete, app)
         if (Config.apagada(this, paquete)) { Config.diagnosticar(this, paquete, "apagada", conPlata = true); return true }
-        if (!Config.conectado(this)) { Config.diagnosticar(this, paquete, "sin_conectar", conPlata = true); return true }
+        if (!Config.activo(this)) { Config.diagnosticar(this, paquete, "sin_conectar", conPlata = true); return true }
 
         // Id estable: la misma notificación mostrada otra vez tiene el mismo id; dos compras iguales, no.
         val cuando = if (n.`when` > 0) n.`when` else sbn.postTime
@@ -113,7 +114,7 @@ class LectorService : NotificationListenerService() {
         if (esCopia("$paquete|$texto", sbn.key.orEmpty(), resumen)) { Config.diagnosticar(this, paquete, "repetida", conPlata = true); return true }
         Config.diagnosticar(this, paquete, "enviada", conPlata = true, enviada = true)
 
-        Envio.encolar(
+        Cola.agregar(
             this,
             JSONObject()
                 .put("id", id)
@@ -123,7 +124,7 @@ class LectorService : NotificationListenerService() {
                 .put("cuando", cuando)
                 .put("permitidaDesde", permitidaDesde),
         )
-        Envio.enviarPendientes(this)
+        Cola.procesar(this)
         return true
     }
 

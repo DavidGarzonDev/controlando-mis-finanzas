@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import App from '../../components/App';
 import { leerRespaldo } from '../../lib/respaldo';
 import { Bienvenida } from './Bienvenida';
-import { alCambiar, avisarCambio } from './cambios';
+import { alCambiar } from './cambios';
 import { cargar, ultimaFoto, type Datos } from './cargar';
 import { deCero, describir, empezar, restaurar, yaEmpezo } from './copias';
 import { borrarBase, guardarYa } from './motor';
@@ -49,7 +49,7 @@ function Raiz() {
   }, [leer]);
 
   if (error && !datos && !enBienvenida.current) return <Danada detalle={error} reintentar={leer} />;
-  if (nueva) return <Bienvenida alEmpezar={() => { enBienvenida.current = true; }} terminar={() => { enBienvenida.current = false; setNueva(false); leer(); }} />;
+  if (nueva) return <Bienvenida alEmpezar={() => { enBienvenida.current = true; }} terminar={() => { enBienvenida.current = false; setNueva(false); leer(); solo.leerCola().catch(console.error); }} />;
   if (!datos) return <div className="abriendo"><img src="/logo-192.png" alt="" width={76} height={76} /><p>Abriendo tu Pilas…</p></div>;
   return <App {...datos} />;
 }
@@ -90,7 +90,8 @@ function Danada({ detalle, reintentar }: { detalle: string; reintentar: () => vo
   /** Android lo pide cuando sales de la app. */
   guardar: () => guardarYa(),
   probar: () => solo.probar(),
-  refrescar: avisarCambio,
+  /** Tocaste una notificación. Si las pantallas aún no están, el chat se abre apenas aparezcan. */
+  abrirChat: () => { sessionStorage.setItem('pilas-abrir-chat', '1'); window.dispatchEvent(new Event('pilas-chat')); },
 };
 
 createRoot(document.getElementById('raiz')!).render(<Raiz />);

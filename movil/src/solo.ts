@@ -6,6 +6,7 @@ import { exportar } from '../../lib/respaldo';
 import { textoSemana } from '../../lib/semanal';
 import { sinHtml } from '../reemplazos/servidor';
 import { alCambiar, avisarCambio } from './cambios';
+import { yaEmpezo } from './copias';
 import { anotar } from './charla';
 import { asegurarEsquema, guardarYa } from './motor';
 import * as nativo from './nativo';
@@ -21,6 +22,8 @@ let otraVez = false;
 
 /** Lee todo lo que está en la fila, de a una y en orden. Si llega algo mientras tanto, da otra vuelta. */
 export function leerCola(): Promise<void> {
+  // Antes de terminar la bienvenida la fila espera: si traes tus datos, reemplazan todo lo que haya
+  if (!yaEmpezo()) return Promise.resolve();
   if (leyendo) { otraVez = true; return leyendo; }
   leyendo = (async () => {
     do {
@@ -63,7 +66,7 @@ async function leerUna(n: nativo.EnCola): Promise<boolean> {
 
 /** La tarjeta del chat convertida en notificación: título, detalle y los botones que se responden sin abrir la app. */
 function avisoDe(clave: string, estado: string, r: Respuesta): nativo.Aviso {
-  const [titulo, ...resto] = sinHtml(typeof r === 'string' ? r : r.texto).split('\n').filter((l) => l.trim());
+  const [titulo, ...resto] = sinHtml(typeof r === 'string' ? r : r.texto).split('\n').filter((l) => l.trim() && !l.startsWith('Lo registré solo'));
   const botones = typeof r === 'string' ? [] : r.botones.flat();
   const directos = botones.filter((b) => (estado === 'por_confirmar' ? /^pr:[sn]:/ : /^(na|c|m):/).test(b.dato)).slice(0, 3);
   return { clave, titulo, texto: resto.join('\n'), botones: directos };
@@ -83,8 +86,15 @@ export async function boton(clave: string, dato: string) {
 
 /** Una vez al día (lo despierta Android en la mañana): pagos que vencen, quincena, cómo vas y el resumen del domingo. */
 export async function dia() {
+  if (!yaEmpezo()) return;
   await asegurarEsquema();
   await registrarPatrimonio();
+  if (localStorage.getItem('avisos-dia') !== 'no') await avisosDeLaManana();
+  await copiar();
+  await guardarYa();
+}
+
+async function avisosDeLaManana() {
   const f = (o: Intl.DateTimeFormatOptions, idioma = 'en-CA') => new Intl.DateTimeFormat(idioma, { timeZone: 'America/Bogota', ...o }).format(new Date());
   if (f({ weekday: 'short' }, 'en-US') === 'Sun' && (await marcarSemana(f({ year: 'numeric', month: '2-digit', day: '2-digit' })))) {
     const s = await resumenSemana();
@@ -99,8 +109,6 @@ export async function dia() {
     await anotar(false, t);
     nativo.avisar({ clave: 'dia', titulo: 'Tu día en Pilas', texto: sinHtml(t) });
   }
-  await copiar();
-  await guardarYa();
 }
 
 /** Copia automática en el celular (Android la sube a tu cuenta de Google con sus copias). Nunca pisa la buena con una vacía. */

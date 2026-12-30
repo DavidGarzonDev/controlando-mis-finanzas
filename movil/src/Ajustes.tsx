@@ -5,7 +5,7 @@ import { estadoIA, interpretarConIA } from '../../lib/ia';
 import type { Respaldo } from '../../lib/respaldo';
 import { Capa } from './Capa';
 import { abrirArchivo, describir, guardarCopiaEnArchivo, restaurar } from './copias';
-import { avisosDelDia, fechaRespaldo, pedirAvisar, puedeAvisar } from './nativo';
+import { fechaRespaldo, pedirAvisar, puedeAvisar } from './nativo';
 
 type Avisar = (m: string) => void;
 const env = () => (globalThis as unknown as { __PILAS_ENV: Record<string, string> }).__PILAS_ENV;
@@ -70,7 +70,6 @@ function Generales({ avisar, e }: { avisar: Avisar; e: ReturnType<typeof useApp>
           const si = ev.currentTarget.checked;
           setDia(si);
           localStorage.setItem('avisos-dia', si ? 'si' : 'no');
-          avisosDelDia(si);
           if (si && !puedeAvisar()) pedirAvisar();
         }} />
         <span><b>Avisarme en la mañana</b><small>Solo si hay algo: pagos que vencen, día de pago, corte de tarjeta, retos. Los domingos, tu semana.</small></span>
@@ -97,7 +96,7 @@ function Copias({ avisar }: { avisar: Avisar }) {
         <span className="conexion-ico violeta" aria-hidden><CloudUpload size={20} /></span>
         <div>
           <h3>Copia de seguridad</h3>
-          <p>Se guarda sola en el celular y Android la sube a tu cuenta de Google con sus copias. {ultima ? `Última: ${new Date(ultima).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
+          <p>Se guarda sola en el celular. Si tienes prendidas las copias de Android (Ajustes → Google → Copia de seguridad), también sube a tu cuenta de Google. {ultima ? `Última: ${new Date(ultima).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
         </div>
       </header>
       <div className="invitacion-botones">

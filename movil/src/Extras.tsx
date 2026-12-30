@@ -8,7 +8,12 @@ import { Chat } from './Chat';
 export function BotonChat() {
   const [abierto, setAbierto] = useState(false);
   useEffect(() => {
-    const abrir = () => setAbierto(true);
+    const abrir = () => {
+      if (!sessionStorage.getItem('pilas-abrir-chat')) return;
+      sessionStorage.removeItem('pilas-abrir-chat');
+      setAbierto(true);
+    };
+    abrir();
     window.addEventListener('pilas-chat', abrir);
     return () => window.removeEventListener('pilas-chat', abrir);
   }, []);

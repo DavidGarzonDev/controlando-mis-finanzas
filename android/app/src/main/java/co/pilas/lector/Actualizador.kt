@@ -38,6 +38,11 @@ object Actualizador {
         if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else @Suppress("DEPRECATION") i.versionCode.toLong()
     } catch (_: Exception) { 0 }
 
+    fun nombreVersion(c: Context): String = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+
+    /** La versión de prueba ("Pilas prueba") se actualiza desde su propia publicación, no desde la oficial. */
+    private fun publicacion(c: Context) = if (c.packageName.endsWith(".prueba")) "tags/android-prueba" else "latest"
+
     fun ultimaVista(c: Context): Long = prefs(c).getLong("version_publicada", 0)
     fun puedeInstalar(c: Context): Boolean = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
     fun descargada(c: Context): Boolean = apk(c).exists() && prefs(c).getLong("version_descargada", 0) > versionActual(c)
@@ -64,7 +69,7 @@ object Actualizador {
         if (!forzar && ahora - prefs(c).getLong("ultima_busqueda", 0) < CADA) return descargada(c)
         prefs(c).edit().putLong("ultima_busqueda", ahora).apply()
         return try {
-            val con = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
+            val con = URL("https://api.github.com/repos/$REPO/releases/${publicacion(c)}").openConnection() as HttpURLConnection
             con.setRequestProperty("Accept", "application/vnd.github+json")
             con.setRequestProperty("User-Agent", "Pilas-Android")
             con.connectTimeout = 15_000
@@ -72,8 +77,8 @@ object Actualizador {
             if (con.responseCode != 200) return descargada(c)
             val j = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
             con.disconnect()
-            // "android-v1.0.12" → 12 (es el versionCode con el que se compiló)
-            val codigo = Regex("""(\d+)$""").find(j.optString("tag_name"))?.value?.toLongOrNull() ?: return descargada(c)
+            // "Pilas para Android 1.0.12" → 12 (es el versionCode con el que se compiló)
+            val codigo = Regex("""(\d+)$""").find(j.optString("name"))?.value?.toLongOrNull() ?: return descargada(c)
             prefs(c).edit().putLong("version_publicada", codigo).apply()
             if (codigo <= versionActual(c)) { apk(c).delete(); return false }
             if (descargada(c) && prefs(c).getLong("version_descargada", 0) >= codigo) return true
