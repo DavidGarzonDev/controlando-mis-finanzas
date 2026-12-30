@@ -78,6 +78,9 @@ async function tocar(texto, ms = 20_000) {
     adb('emu', 'sms', 'send', '85540', 'Bancolombia: Compraste $32.500 en EXITO CALI con tu T.Deb *1234');
     await hasta('anotar el SMS', () => tiene(p, /EXITO/), 45_000);
     await hasta('avisar que lo anotó', () => /EXITO/i.test(avisos()), 20_000);
+    const visto = Date.now();
+    await p.getByText('Llevas $32.500').waitFor({ timeout: 15_000 });
+    console.log(`  la pantalla se refresca sola (${Date.now() - visto} ms después)`);
     await dormir(800); foto('4-sms-abierta');
     paso('SMS del banco con la app abierta: anotado y avisado');
 
@@ -100,8 +103,8 @@ async function tocar(texto, ms = 20_000) {
     await dormir(1500); foto('5-notificaciones');
     let aviso = await tocar('No era un gasto', 8_000).then(() => true, () => false);
     if (!aviso) { // plegada: se abre con la flechita
-      await tocar('Expand', 8_000).catch(() => {});
-      await dormir(1500); foto('5b-desplegada');
+      for (let i = 0; i < 2; i++) { await tocar('Expand', 8_000).catch(() => {}); await dormir(1500); } // el grupo y después la primera
+      foto('5b-desplegada');
       aviso = await tocar('No era un gasto', 8_000).then(() => true, () => false);
       if (!aviso) console.log('  en pantalla:', [...sh('cat /sdcard/v.xml').matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).join(' | ').slice(0, 1500));
     }

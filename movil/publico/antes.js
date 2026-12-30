@@ -6,6 +6,8 @@ globalThis.__pilasTema = function () {
   if (t !== 'light' && t !== 'dark') t = window.PilasApp && PilasApp.oscuro ? (PilasApp.oscuro() ? 'dark' : 'light') : '';
   if (t) document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
+  // La barra de arriba toma el color cuando la página termina de cambiar
+  if (window.PilasApp && PilasApp.pintar) setTimeout(function () { PilasApp.pintar(); }, 400);
 };
 try { __pilasTema(); } catch (e) {}
 try {
