@@ -90,7 +90,8 @@ class MainActivity : Activity() {
         super.onResume()
         visible = this
         // Volver de Ajustes (permiso de notificaciones) → la página se actualiza sola
-        Motor.decir("window.dispatchEvent(new CustomEvent('pilas-volvio'))")
+        Motor.decir("window.__pilasTema&&__pilasTema();window.dispatchEvent(new CustomEvent('pilas-volvio'))")
+        pintarBarras()
         pedirHuellaSiToca()
         if (Puente.permisoActivo(this)) {
             if (LectorService.activo == null) {

@@ -117,6 +117,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: NODE_PATH=prueba/node_modules node movil/pruebas/android.cjs pilas-debug.apk fotos
+      - name: Capturas (también en el registro, para verlas sin descargar)
+        if: always()
+        run: for f in fotos/*.png; do echo "@@$(basename "$f")"; base64 -w 4000 "$f"; done; echo '@@fin'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -98,7 +98,13 @@ async function tocar(texto, ms = 20_000) {
     // 4. El botón de la notificación, sin abrir la app
     sh('cmd statusbar expand-notifications');
     await dormir(1500); foto('5-notificaciones');
-    const aviso = await intento(() => tocar('No era un gasto', 15_000).then(() => true, () => false));
+    let aviso = await tocar('No era un gasto', 8_000).then(() => true, () => false);
+    if (!aviso) { // plegada: se abre con la flechita
+      await tocar('Expand', 8_000).catch(() => {});
+      await dormir(1500); foto('5b-desplegada');
+      aviso = await tocar('No era un gasto', 8_000).then(() => true, () => false);
+      if (!aviso) console.log('  en pantalla:', [...sh('cat /sdcard/v.xml').matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).join(' | ').slice(0, 1500));
+    }
     if (aviso) {
       await hasta('la respuesta del botón', () => !/JUAN VALDEZ[\s\S]*No era un gasto/i.test(avisos()), 30_000);
       await dormir(1500); foto('6-respondida');
@@ -129,7 +135,8 @@ async function tocar(texto, ms = 20_000) {
     sh('cmd uimode night yes');
     await dormir(4000); foto('8-oscuro');
     p = await pagina();
-    console.log('  oscuro automático:', await p.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches));
+    await hasta('ponerse oscura con el celular', () => p.evaluate(() => document.documentElement.dataset.theme === 'dark'), 15_000);
+    paso('tema oscuro automático');
     await p.getByRole('button', { name: 'Ajustes' }).click();
     await dormir(1200); foto('9-ajustes');
     sh('cmd uimode night no');

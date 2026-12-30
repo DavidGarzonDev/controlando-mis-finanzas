@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.service.notification.NotificationListenerService
 import android.net.Uri
 import android.os.Build
@@ -52,6 +53,13 @@ class Puente(private val c: Context) {
 
     @JavascriptInterface
     fun pedirAvisar() = conPantalla { it.pedirPermisoDeAvisar() }
+
+    /** ¿El celular está en modo oscuro? */
+    @JavascriptInterface
+    fun oscuro(): Boolean {
+        val config = (MainActivity.visible ?: c).resources.configuration
+        return config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
 
     // ---------- Copias ----------
 

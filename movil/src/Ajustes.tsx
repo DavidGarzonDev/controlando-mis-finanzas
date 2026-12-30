@@ -60,7 +60,8 @@ function Generales({ avisar, e }: { avisar: Avisar; e: ReturnType<typeof useApp>
         {TEMAS.map(([v, t]) => (
           <label key={t} className="chip"><input type="radio" name="tema" checked={tema === v} onChange={() => {
             setTema(v);
-            if (v) { localStorage.setItem('tema', v); document.documentElement.dataset.theme = v; } else { localStorage.removeItem('tema'); delete document.documentElement.dataset.theme; }
+            if (v) localStorage.setItem('tema', v); else localStorage.removeItem('tema');
+            (globalThis as unknown as { __pilasTema: () => void }).__pilasTema();
             setTimeout(() => appNativa()?.pintar(), 60);
           }} /> {t}</label>
         ))}
