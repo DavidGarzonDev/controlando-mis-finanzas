@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { startRegistration } from '@simplewebauthn/browser';
-import { Bell, BellOff, Bot, Check, Copy, Download, Fingerprint, Plug, Send, Smartphone, Trash2 } from 'lucide-react';
+import { Bell, BellOff, Bot, Check, Copy, Download, Fingerprint, Plug, Send, Smartphone, Trash2, HardDriveDownload } from 'lucide-react';
 import { PROYECTO } from '@/lib/proyecto';
 import { EsteCelular, useApp } from './AppNativa';
 import {
@@ -36,12 +36,27 @@ export function Conexiones({ avisar }: { avisar: Avisar }) {
         <TarjetaIA />
         {!enApp && <Huella avisar={avisar} />}
         {!enApp && <Notificaciones avisar={avisar} />}
+        <MisDatos />
       </div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------
+
+/** Llevarte todo: para guardarlo o para pasarlo a la app con todo en el celular. */
+function MisDatos() {
+  return (
+    <article className="conexion">
+      <header className="conexion-cab">
+        <span className="conexion-ico azul" aria-hidden><HardDriveDownload size={20} /></span>
+        <div><h3>Tus datos</h3><p>Descarga una copia de todo: cuentas, movimientos, tarjetas, metas y categorías. Aquí no se borra nada.</p></div>
+      </header>
+      <a className="btn chico" href="/api/respaldo" download><Download size={15} aria-hidden /> Descargar mis datos</a>
+      <p className="sub">Guarda el archivo en un lugar tuyo: cualquiera que lo abra puede ver tus movimientos.</p>
+    </article>
+  );
+}
 
 // ---------------------------------------------------------------------------
 

@@ -21,6 +21,8 @@ import { Contador } from './animacion';
 import { BotonPrivado, BotonTema } from './Tema';
 import type { Editor } from './Modal';
 import { InvitacionRegistro } from './AppNativa';
+import { BotonAjustes, BotonChat } from './Extras';
+import { CHAT, LOCAL, descargarExcel } from '@/lib/lugar';
 import { PorConfirmar } from './PorConfirmar';
 import { Sincronizar } from './Sincronizar';
 import { PROYECTO } from '@/lib/proyecto';
@@ -250,7 +252,7 @@ export default function App(p: Props) {
           </form>
           <a className="lateral-codigo solo-escritorio" href={PROYECTO.repo} target="_blank" rel="noopener noreferrer">Código fuente · {PROYECTO.licencia}</a>
           <p className="lateral-tip solo-escritorio">
-            <Send size={14} aria-hidden /> También por Telegram: <code>almuerzo 15 mil</code>
+            <Send size={14} aria-hidden /> También por {CHAT}: <code>almuerzo 15 mil</code>
           </p>
         </div>
       </aside>
@@ -267,7 +269,7 @@ export default function App(p: Props) {
             <Search size={20} aria-hidden />
           </button>
           <BotonPrivado avisar={avisar} />
-          <BotonTema avisar={avisar} />
+          {LOCAL ? <><BotonChat /><BotonAjustes avisar={avisar} /></> : <BotonTema avisar={avisar} />}
         </header>
 
         {!p.resumen.esActual && (
@@ -823,7 +825,7 @@ function Movimientos({ gastos, ingresos, transferencias, prestamos, cuentas, r, 
           ))}
         </div>
         <input className="buscar" type="search" placeholder="Buscar…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} aria-label="Buscar movimientos" />
-        <a className="btn chico" href={`/api/exportar?desde=${mes}`} download><Download size={16} aria-hidden /> Excel</a>
+        <a className="btn chico" href={`/api/exportar?desde=${mes}`} download onClick={LOCAL ? (e) => { e.preventDefault(); descargarExcel(mes); } : undefined}><Download size={16} aria-hidden /> Excel</a>
         {(filtro === 'todos' || filtro === 'gastos') && cats.length > 1 && (
           <div className="chips" aria-label="Filtrar por categoría">
             {cats.map((c) => (
@@ -852,7 +854,7 @@ function Movimientos({ gastos, ingresos, transferencias, prestamos, cuentas, r, 
                     return (
                       <FilaGasto key={`g${f.g.id}`} g={f.g} abrir={abrir}
                         sinCuenta={!cta && cuentas.length > 0}
-                        sub={`${f.g.categoria} · ${hora(f.g.fecha)}${cta ? ` · ${cta}` : ''}${f.g.origen === 'telegram' ? ' · Telegram' : ''}`} />
+                        sub={`${f.g.categoria} · ${hora(f.g.fecha)}${cta ? ` · ${cta}` : ''}${f.g.origen === 'telegram' ? (LOCAL ? ' · chat' : ' · Telegram') : ''}`} />
                     );
                   }
                   if (f.tipo === 'ingreso') {

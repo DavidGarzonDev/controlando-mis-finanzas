@@ -103,8 +103,11 @@ export function evaluarReto(r: RetoGuardado, gastos: GastoDia[], hoy = hoyClave(
 /** Días seguidos (hasta ayer) en que gastaste igual o menos que `limite`. */
 export function rachaLimite(porDia: number[], limite: number, diaHoy: number): number {
   if (limite <= 0) return 0;
+  // Los días de antes de tu primer gasto del mes no cuentan: sin nada anotado no se sabe cómo te fue
+  const primero = porDia.findIndex((v) => v > 0) + 1;
+  if (!primero) return 0;
   let racha = 0;
-  for (let d = diaHoy - 1; d >= 1; d--) {
+  for (let d = diaHoy - 1; d >= primero; d--) {
     if ((porDia[d - 1] ?? 0) <= limite) racha++;
     else break;
   }

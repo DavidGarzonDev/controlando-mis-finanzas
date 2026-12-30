@@ -1,0 +1,68 @@
+/* Pantallas que solo tiene la app: bienvenida, chat y ajustes. Lo demás es app/globals.css. */
+.con-capa body { overflow: hidden; }
+.barra .marca-logo.solo-movil { display: none; }
+.barra { gap: 6px; }
+
+.abriendo, .bienvenida { min-height: 100dvh; display: grid; justify-items: center; text-align: center; }
+.abriendo { align-content: center; gap: 18px; color: var(--tinta-2); font-weight: 650; }
+.bienvenida { align-content: center; gap: 16px; padding: 32px 24px; width: min(480px, 100%); margin: 0 auto; }
+.bienvenida h1 { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; text-wrap: balance; }
+.bienvenida > p { color: var(--tinta-2); text-wrap: pretty; }
+.bienvenida .nota { display: block; }
+.bienvenida .nota svg { vertical-align: -3px; }
+.btn.grande { width: 100%; min-height: 54px; justify-content: center; font-size: 1.02rem; }
+.bien-ico { width: 68px; height: 68px; border-radius: 22px; }
+.conexion-ico.verde { background: var(--verde-suave); color: var(--verde); }
+.bien-cuentas { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; text-align: left; }
+.bien-cuentas li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 16px; background: var(--papel); border: 1px solid var(--linea); }
+.bien-cuentas label { flex: 1; min-width: 0; display: grid; }
+.bien-cuentas label span { display: flex; align-items: baseline; gap: 4px; color: var(--tinta-2); font-weight: 700; }
+.bien-cuentas input { width: 100%; min-width: 0; padding: 2px 0; border: 0; outline: 0; background: none; color: var(--tinta); font: 750 1.25rem var(--fuente); font-variant-numeric: tabular-nums; }
+.bien-cuentas li:focus-within { border-color: var(--azul); box-shadow: 0 0 0 3px var(--azul-suave); }
+.bien-bancos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.bien-bancos .chip { min-height: 40px; }
+
+.capa { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--fondo); animation: capa-entra 0.24s var(--curva); }
+@keyframes capa-entra { from { opacity: 0; transform: translateY(18px); } }
+@media (prefers-reduced-motion: reduce) { .capa { animation: none; } }
+.capa-cab { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--fondo); border-bottom: 1px solid var(--linea); flex: none; }
+.capa-cab h2 { font-size: 1.2rem; font-weight: 780; letter-spacing: -0.02em; }
+
+.ajustes-lista { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 40px; display: grid; gap: 14px; align-content: start; width: min(680px, 100%); margin: 0 auto; }
+.opciones { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.opciones legend { display: flex; align-items: center; gap: 6px; padding: 0 0 8px; font-weight: 650; font-size: 0.9rem; }
+.opciones .chip { cursor: pointer; min-height: 40px; display: inline-flex; align-items: center; }
+.opciones input { position: absolute; opacity: 0; pointer-events: none; }
+.opciones .chip:has(:checked) { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul); }
+.opciones .chip:has(:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+
+.chat-lista { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.chat-fila { display: grid; gap: 10px; }
+.chat-dia { justify-self: center; font-size: 0.76rem; font-weight: 650; color: var(--tinta-3); }
+.chat-dia::first-letter { text-transform: uppercase; }
+.burbuja { justify-self: start; max-width: min(88%, 520px); padding: 10px 14px; border-radius: 18px 18px 18px 6px; background: var(--papel); border: 1px solid var(--linea); overflow-wrap: anywhere; }
+.burbuja p { line-height: 1.5; }
+.burbuja code { cursor: pointer; }
+.burbuja time { display: block; margin-top: 2px; text-align: right; font-size: 0.7rem; color: var(--tinta-3); }
+.burbuja.mia { justify-self: end; border-radius: 18px 18px 6px 18px; background: var(--azul); border-color: transparent; color: var(--sobre-azul); }
+.burbuja.mia time { color: inherit; opacity: 0.75; }
+.burbuja-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.burbuja-botones .chip { min-height: 40px; }
+.escribiendo { align-self: flex-start; display: flex; gap: 5px; padding: 14px; }
+.escribiendo i { width: 7px; height: 7px; border-radius: 50%; background: var(--tinta-3); animation: punto 1s infinite alternate; }
+.escribiendo i:nth-child(2) { animation-delay: 0.2s; }
+.escribiendo i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes punto { to { opacity: 0.25; transform: translateY(-3px); } }
+.chat-nota { align-self: center; padding: 8px 14px; margin-bottom: 8px; border-radius: 999px; background: var(--tinta); color: var(--fondo); font-size: 0.86rem; font-weight: 650; }
+.chat-pie { flex: none; padding: 8px 12px 12px; border-top: 1px solid var(--linea); background: var(--papel); display: grid; gap: 8px; }
+.chat-menu { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.chat-menu .chip { flex: none; min-height: 36px; }
+.chat-entrada { display: flex; gap: 8px; align-items: center; }
+.chat-entrada input:not([hidden]) { flex: 1; min-width: 0; padding: 12px 16px; border-radius: 999px; border: 1px solid var(--linea); background: var(--papel-2); color: var(--tinta); font: 550 16px var(--fuente); }
+.chat-entrada input:focus { outline: none; border-color: var(--azul); }
+.btn.enviar { width: 46px; height: 46px; padding: 0; border-radius: 50%; flex: none; }
+
+/* Los avisos se ven también encima del chat y los ajustes */
+.aviso-zona { z-index: 80; }
+
+.bienvenida .campo { width: 100%; text-align: left; }

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { sql } from './db';
 
 // Mismo contenido que db/schema.sql. Se ejecuta solo una vez por arranque del servidor,
@@ -186,7 +185,17 @@ const SENTENCIAS = [
 let listo: Promise<void> | null = null;
 
 /** Cambia cuando cambia cualquier sentencia: así se sabe si la base ya está al día. */
-const VERSION = createHash('sha256').update(SENTENCIAS.join(';')).digest('hex').slice(0, 24);
+const VERSION = (() => {
+  // Huella corta que sirve igual en el servidor y en el celular (no es para seguridad)
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (const c of SENTENCIAS.join(';')) {
+    const x = c.codePointAt(0)!;
+    a = Math.imul(a ^ x, 2654435761);
+    b = Math.imul(b ^ x, 1597334677);
+  }
+  return `v2-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
+})();
 
 /**
  * Crea o actualiza las tablas que falten. Seguro de llamar muchas veces.
