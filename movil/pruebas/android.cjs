@@ -51,6 +51,29 @@ async function tocar(texto, ms = 20_000) {
   const abrir = () => sh(`am start -W -n ${PKG}/co.pilas.lector.MainActivity`);
   /** Cuánto tardan los guardados en este Android: el primero lleva la base completa. */
   const guardados = (p) => p.evaluate(() => performance.getEntriesByName('pilas-guardar').map((x) => `${Math.round(x.duration)}ms/${Math.round(x.detail.peso / 1024)}KB`).join(' '));
+  /** De cada compra: cuánto esperó en la fila y cuánto tardó cada parte (ms). */
+  const lecturas = (p) => p.evaluate(() => performance.getEntriesByName('pilas-leer').map((x) => JSON.stringify(x.detail).replaceAll('"', '')).join(' '));
+  /** Qué tan ocupado está el aparato: cuadros por segundo, demora de un temporizador y quién usa el procesador. */
+  const pulso = async (p, donde) => {
+    const r = await p.evaluate(() => new Promise((ok) => {
+      const t0 = performance.now();
+      let cuadros = 0, peor = 0, antes = t0;
+      const cuadro = () => { cuadros++; if (performance.now() - t0 < 3000) requestAnimationFrame(cuadro); };
+      requestAnimationFrame(cuadro);
+      const reloj = () => {
+        const a = performance.now();
+        peor = Math.max(peor, a - antes);
+        antes = a;
+        if (a - t0 < 3000) return setTimeout(reloj, 10);
+        const vivas = document.getAnimations().filter((x) => x.playState === 'running').length;
+        ok(`${Math.round(cuadros / 3)} cuadros/s, pausa más larga ${Math.round(peor)} ms, ${vivas} animaciones`);
+      };
+      reloj();
+    }));
+    const top = intento(() => sh('top -b -q -n 2 -d 2 -m 6 -o %CPU,ARGS')).split('\n').map((l) => l.trim().slice(0, 60)).filter((l) => /^\d/.test(l)).slice(-6).join(' · ');
+    console.log(`  pulso ${donde}: ${r}`);
+    console.log(`  procesador: ${top}`);
+  };
   let abierta = null;
   const tiene = (p, re) => p.evaluate((x) => new RegExp(x, 'i').test(localStorage.getItem('pilas-foto') ?? ''), re.source);
 
@@ -80,10 +103,12 @@ async function tocar(texto, ms = 20_000) {
 
     // 2. Un SMS del banco con la app abierta
     console.log('  guardados:', await guardados(p));
+    await pulso(p, 'en el inicio');
     const sms = Date.now();
     adb('emu', 'sms', 'send', '85540', 'Bancolombia: Compraste $32.500 en EXITO CALI con tu T.Deb *1234');
     await hasta('anotar el SMS', () => tiene(p, /EXITO/), 45_000);
     console.log(`  anotado en ${Date.now() - sms} ms`);
+    console.log('  lecturas:', await lecturas(p));
     await hasta('avisar que lo anotó', () => /EXITO/i.test(avisos()), 20_000);
     const visto = Date.now();
     await p.getByText('Llevas $32.500').waitFor({ timeout: 15_000 });
@@ -150,6 +175,26 @@ async function tocar(texto, ms = 20_000) {
     await p.getByRole('button', { name: 'Ajustes' }).click();
     await dormir(1200); foto('9-ajustes');
     sh('cmd uimode night no');
+
+    // 7. Varias compras seguidas con la app abierta: todas, una sola vez y sin demorarse
+    sh('input keyevent BACK');
+    await dormir(4000);
+    p = await pagina();
+    await pulso(p, 'antes de la ráfaga');
+    const tiendas = ['CARULLA', 'TERPEL', 'FARMATODO', 'CINEMARK', 'DOLLARCITY'];
+    const rafaga = Date.now();
+    for (const [i, x] of tiendas.entries()) {
+      adb('emu', 'sms', 'send', '85540', `Bancolombia: Compraste $${21 + i}.700 en ${x} CALI con tu T.Deb *1234`);
+      await dormir(2500);
+    }
+    await hasta('que se vea la última de la ráfaga', () => tiene(p, /DOLLARCITY/), 60_000);
+    await hasta('que la fila quede vacía', () => cola().trim() === '[]', 30_000);
+    console.log(`  ráfaga lista en ${Date.now() - rafaga} ms`);
+    console.log('  lecturas:', await lecturas(p));
+    await p.evaluate(() => window.PilasLocal.copiar());
+    const todos = JSON.parse(sh(`run-as ${PKG} cat files/respaldo/pilas.json`)).tablas.gastos.map((g) => String(g.concepto).toUpperCase());
+    for (const x of tiendas) assert.equal(todos.filter((c) => c.includes(x)).length, 1, `${x} debe estar una sola vez: ${todos.join(', ')}`);
+    paso('cinco compras seguidas: todas anotadas una sola vez');
     console.log('todo bien en Android');
   } catch (e) {
     const resumen = String(e.message).split('\n')[0];
@@ -158,6 +203,7 @@ async function tocar(texto, ms = 20_000) {
     const limite = (x) => Promise.race([x, dormir(8000).then(() => 'no contesta')]).catch((x2) => String(x2).slice(0, 300));
     if (abierta) {
       console.log('  guardados:', await limite(guardados(abierta)));
+      console.log('  lecturas:', await limite(lecturas(abierta)));
       console.log('  la base contesta:', await limite(abierta.evaluate(() => window.PilasLocal.guardar().then(() => 'sí', (x) => String(x)))));
     }
     const registro = intento(() => adb('logcat', '-d', '-v', 'brief'));
