@@ -7,7 +7,8 @@ import { comoNeon } from './src/base';
 import { crearTablasLocales } from './src/tablas';
 
 async function main() {
-  const pg = await PGlite.create();
+  // El diario de cambios en archivos de 1 MB (de fábrica son 16): en el celular se reescribe en cada guardado
+  const pg = await PGlite.create({ initDbStartParams: ['--wal-segsize=1'] });
   usarBase(comoNeon(pg));
   await asegurarEsquema();
   await crearTablasLocales();

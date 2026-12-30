@@ -152,6 +152,9 @@ function androidFalso() {
     await p.waitForTimeout(250); // lo que tarda en escribirse; después se mata la app sin avisarle
     paso('formulario de registrar');
 
+    const g = await p.evaluate(() => performance.getEntriesByName('pilas-guardar').map((x) => ({ ms: Math.round(x.duration), kb: Math.round(x.detail.peso / 1024) })));
+    const medio = (k) => g.map((x) => x[k]).sort((x, y) => x - y)[g.length >> 1];
+    console.log(`  ${g.length} guardados: ${medio('ms')} ms y ${medio('kb')} KB (los normales); el primero ${g[0].ms} ms y ${g[0].kb} KB`);
     // 6. Cerrar la app y volver: todo sigue ahí
     await p.close();
     t = Date.now();

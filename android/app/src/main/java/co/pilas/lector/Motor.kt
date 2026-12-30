@@ -48,6 +48,7 @@ object Motor {
 
     private val tareas = LinkedHashMap<Int, Tarea>()
     private var numero = 0
+    private var ultimaRespuesta = 0L
 
     private val apagado = Runnable { if (pantalla == null && tareas.isEmpty()) apagar() }
 
@@ -61,7 +62,7 @@ object Motor {
             if (unica && tareas.values.any { it.js == js && !it.lanzada }) return@post
             val n = ++numero
             tareas[n] = Tarea(js, fin)
-            ui.postDelayed({ if (tareas.containsKey(n)) terminar(n, false) }, LIMITE)
+            ui.postDelayed({ if (tareas.containsKey(n)) vencio(n) }, LIMITE)
             if (!prender(app)) return@post terminar(n, false)
             if (lista) lanzar(n)
         }
@@ -77,7 +78,10 @@ object Motor {
     }
 
     /** La página terminó un pedido. */
-    fun hecho(n: Int, bien: Boolean) = ui.post { terminar(n, bien) }
+    fun hecho(n: Int, bien: Boolean) = ui.post {
+        ultimaRespuesta = System.currentTimeMillis()
+        terminar(n, bien)
+    }
 
     private fun lanzar(n: Int) {
         val t = tareas[n] ?: return
@@ -85,6 +89,20 @@ object Motor {
         web?.evaluateJavascript(
             "Promise.resolve().then(()=>${t.js}).then(()=>PilasApp.hecho($n,true),(e)=>{console.error(e);PilasApp.hecho($n,false)})", null,
         )
+    }
+
+    /** Pasó un minuto sin respuesta. Si la página no contesta nada, está pegada: se abre otra vez (la fila sigue guardada). */
+    private fun vencio(n: Int) {
+        val pegada = tareas[n]?.lanzada == true && System.currentTimeMillis() - ultimaRespuesta >= LIMITE
+        terminar(n, false)
+        if (pegada) reiniciar()
+    }
+
+    private fun reiniciar() {
+        val a = pantalla
+        apagar()
+        tareas.keys.toList().forEach { terminar(it, false) }
+        a?.reabrir()
     }
 
     private fun terminar(n: Int, bien: Boolean) {
@@ -208,10 +226,7 @@ object Motor {
         /** Android cerró la página por falta de memoria: se abre otra vez (lo guardado no se pierde). */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             if (view !== web) return true
-            val a = pantalla
-            apagar()
-            tareas.keys.toList().forEach { terminar(it, false) }
-            a?.reabrir()
+            reiniciar()
             return true
         }
     }

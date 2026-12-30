@@ -1,7 +1,8 @@
-import { IdbFs, PGlite } from '@electric-sql/pglite';
+import { PGlite } from '@electric-sql/pglite';
 import { usarBase } from '../../lib/db';
 import { asegurarEsquema as crearTablas } from '../../lib/esquema';
 import { comoNeon } from './base';
+import { Disco } from './disco';
 import { crearTablasLocales } from './tablas';
 
 /**
@@ -10,21 +11,6 @@ import { crearTablasLocales } from './tablas';
  */
 const NOMBRE = 'pilas';
 const CREADA = 'pilas-base';
-
-/**
- * El disco del celular. PGlite guardaría después de cada consulta (lento en un celular sencillo): aquí se
- * juntan los cambios y se guardan de una, muy poco después, o enseguida cuando alguien llama a guardarYa().
- */
-class Disco extends IdbFs {
-  pendiente = false;
-  override async syncToFs() {
-    this.pendiente = true;
-    programar();
-  }
-  escribir() {
-    return super.syncToFs(false);
-  }
-}
 
 let lista: Promise<void> | null = null;
 let pg: PGlite | null = null;
@@ -47,16 +33,19 @@ export function guardarYa(): Promise<void> {
   guardando = guardando.catch(() => {}).then(async () => {
     const d = disco;
     if (!pg || !d?.pendiente) return;
-    d.pendiente = false;
-    try {
-      // Sin consultas en el medio: lo que se guarda es una foto completa de la base
-      await pg.runExclusive(() => d.escribir());
-    } catch (e) {
-      d.pendiente = true;
-      throw e;
-    }
+    const db = await d.abrir();
+    let escrito: Promise<void> = Promise.resolve();
+    // Sin consultas en el medio: lo que se guarda es una foto completa de la base
+    await pg.runExclusive(async () => { escrito = d.escribir(db); });
+    await escrito;
   });
   return guardando;
+}
+
+function nuevoDisco() {
+  const d = new Disco(NOMBRE);
+  d.alCambiar = programar;
+  return d;
 }
 
 async function abrir(): Promise<PGlite> {
@@ -64,13 +53,13 @@ async function abrir(): Promise<PGlite> {
     // Primera vez: la base ya viene creada dentro de la app (crearla en el celular tarda varios segundos)
     try {
       const semilla = await (await fetch('/base.bin')).blob();
-      disco = new Disco(NOMBRE);
+      disco = nuevoDisco();
       return await PGlite.create({ fs: disco, loadDataDir: semilla });
     } catch (e) {
       console.warn('No usé la base que viene en la app', e); // ya existía, o no se pudo leer: se abre normal
     }
   }
-  disco = new Disco(NOMBRE);
+  disco = nuevoDisco();
   return PGlite.create({ fs: disco });
 }
 

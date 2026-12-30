@@ -49,6 +49,9 @@ async function tocar(texto, ms = 20_000) {
     return p;
   };
   const abrir = () => sh(`am start -W -n ${PKG}/co.pilas.lector.MainActivity`);
+  /** Cuánto tardan los guardados en este Android: el primero lleva la base completa. */
+  const guardados = (p) => p.evaluate(() => performance.getEntriesByName('pilas-guardar').map((x) => `${Math.round(x.duration)}ms/${Math.round(x.detail.peso / 1024)}KB`).join(' '));
+  let abierta = null;
   const tiene = (p, re) => p.evaluate((x) => new RegExp(x, 'i').test(localStorage.getItem('pilas-foto') ?? ''), re.source);
 
   try {
@@ -59,6 +62,7 @@ async function tocar(texto, ms = 20_000) {
     const t = Date.now();
     abrir();
     let p = await pagina();
+    abierta = p;
     console.log('  WebView:', /Chrome\/(\d+)/.exec(await p.evaluate(() => navigator.userAgent))?.[1]);
     await p.getByRole('button', { name: 'Empezar' }).waitFor();
     console.log(`  se ve en ${Date.now() - t} ms`);
@@ -75,8 +79,11 @@ async function tocar(texto, ms = 20_000) {
     paso('instalar, primera vez y adentro');
 
     // 2. Un SMS del banco con la app abierta
+    console.log('  guardados:', await guardados(p));
+    const sms = Date.now();
     adb('emu', 'sms', 'send', '85540', 'Bancolombia: Compraste $32.500 en EXITO CALI con tu T.Deb *1234');
     await hasta('anotar el SMS', () => tiene(p, /EXITO/), 45_000);
+    console.log(`  anotado en ${Date.now() - sms} ms`);
     await hasta('avisar que lo anotó', () => /EXITO/i.test(avisos()), 20_000);
     const visto = Date.now();
     await p.getByText('Llevas $32.500').waitFor({ timeout: 15_000 });
@@ -148,10 +155,15 @@ async function tocar(texto, ms = 20_000) {
     const resumen = String(e.message).split('\n')[0];
     console.log(`::error::${resumen}`);
     intento(() => foto('fallo'));
+    const limite = (x) => Promise.race([x, dormir(8000).then(() => 'no contesta')]).catch((x2) => String(x2).slice(0, 300));
+    if (abierta) {
+      console.log('  guardados:', await limite(guardados(abierta)));
+      console.log('  la base contesta:', await limite(abierta.evaluate(() => window.PilasLocal.guardar().then(() => 'sí', (x) => String(x)))));
+    }
     const registro = intento(() => adb('logcat', '-d', '-v', 'brief'));
     fs.writeFileSync(path.join(FOTOS, 'logcat.txt'), registro);
     fs.writeFileSync(path.join(FOTOS, 'avisos.txt'), intento(() => sh('dumpsys notification --noredact')));
-    for (const l of registro.split('\n').filter((x) => /chromium.*CONSOLE|AndroidRuntime|co\.pilas/.test(x)).slice(-12)) console.log(`::error::${l.slice(0, 400)}`);
+    for (const l of registro.split('\n').filter((x) => /chromium.*CONSOLE|AndroidRuntime|onRenderProcessGone|LMK|lowmemorykiller/.test(x)).slice(-12)) console.log(`::error::${l.slice(0, 400)}`);
     console.log(`::error::fila: ${cola().slice(0, 400)} · pid ${pid()}`);
     process.exitCode = 1;
   } finally {
