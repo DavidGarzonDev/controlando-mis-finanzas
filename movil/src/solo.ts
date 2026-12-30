@@ -37,7 +37,7 @@ export function leerCola(): Promise<void> {
 /** false = parar por ahora (la base no abre o van demasiadas en una hora); la fila queda guardada. */
 async function leerUna(n: nativo.EnCola): Promise<boolean> {
   const inicio = performance.now();
-  const espero = n.cuando ? Date.now() - n.cuando : 0;
+  const espero = n.llego ? Date.now() - n.llego : 0;
   try {
     await asegurarEsquema();
   } catch (e) {
@@ -62,7 +62,7 @@ async function leerUna(n: nativo.EnCola): Promise<boolean> {
     await guardarYa(); // primero queda escrito; solo entonces sale de la fila
     nativo.leida(n.id, estado, r.resumen ?? '', !r.ok && r.motivo === 'ignorada' && Boolean(r.silenciar));
     const ms = (a: number, b: number) => Math.round(b - a);
-    performance.measure('pilas-leer', { start: inicio, detail: { espero, base: ms(inicio, abierta), leer: ms(abierta, procesada), avisar: ms(procesada, anotada), guardar: ms(anotada, performance.now()) } });
+    performance.measure('pilas-leer', { start: inicio, detail: { android: n.llego && n.cuando ? n.llego - n.cuando : 0, espero, base: ms(inicio, abierta), leer: ms(abierta, procesada), avisar: ms(procesada, anotada), guardar: ms(anotada, performance.now()) } });
     if (r.ok || r.motivo === 'por_confirmar') avisarCambio();
   } catch (e) {
     console.error('No pude leer una notificación', e);

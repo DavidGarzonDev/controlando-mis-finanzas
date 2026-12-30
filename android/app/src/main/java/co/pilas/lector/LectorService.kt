@@ -122,6 +122,7 @@ class LectorService : NotificationListenerService() {
                 .put("app", app)
                 .put("paquete", paquete)
                 .put("cuando", cuando)
+                .put("llego", System.currentTimeMillis())
                 .put("permitidaDesde", permitidaDesde),
         )
         Cola.procesar(this)

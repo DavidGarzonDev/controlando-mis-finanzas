@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -64,7 +65,7 @@ object Motor {
             tareas[n] = Tarea(js, fin)
             ui.postDelayed({ if (tareas.containsKey(n)) vencio(n) }, LIMITE)
             if (!prender(app)) return@post terminar(n, false)
-            if (lista) lanzar(n)
+            if (lista) lanzar(n) else comprobar()
         }
     }
 
@@ -73,9 +74,18 @@ object Motor {
 
     /** La página avisa que ya puede recibir pedidos. */
     fun paginaLista() = ui.post {
+        if (lista || web == null) return@post
         lista = true
+        Log.i("Pilas", "página lista, ${tareas.size} pedidos esperando")
         tareas.keys.toList().forEach { if (tareas[it]?.lanzada == false) lanzar(it) }
+        web?.context?.applicationContext?.let { Cola.procesar(it) } // lo que haya quedado en la fila
     }
+
+    /**
+     * El aviso de la página puede cruzarse con el "empezó a cargar" de Android si el celular está ocupado,
+     * y entonces parecería que nunca estuvo lista. Por eso también se le pregunta.
+     */
+    private fun comprobar() { web?.evaluateJavascript("!!window.PilasLocal") { if (it == "true") paginaLista() } }
 
     /** La página terminó un pedido. */
     fun hecho(n: Int, bien: Boolean) = ui.post {
@@ -191,6 +201,7 @@ object Motor {
                 override fun onShowFileChooser(v: WebView, recibir: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean =
                     pantalla?.elegirArchivo(recibir, p) ?: false
             }
+            paginaPropia = true // lo único que se carga aquí es la página de Pilas
             w.loadUrl(PaginaLocal.INICIO)
             true
         } catch (_: Exception) { // sin WebView, o actualizándose en este momento
@@ -220,6 +231,7 @@ object Motor {
 
         override fun onPageFinished(view: WebView, url: String?) {
             paginaPropia = propia(url)
+            if (!lista) comprobar()
             pantalla?.paginaVisible()
         }
 

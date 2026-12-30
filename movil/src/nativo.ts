@@ -1,7 +1,7 @@
 import { appNativa } from '../../components/AppNativa';
 
 /** Lo que la app de Android le da a Pilas además de lo de siempre (ver PuenteLocal en Kotlin). */
-export type EnCola = { id: string; texto: string; app?: string; paquete?: string; cuando?: number; permitidaDesde?: number };
+export type EnCola = { id: string; texto: string; app?: string; paquete?: string; cuando?: number; llego?: number; permitidaDesde?: number };
 export type Aviso = { clave: string; titulo: string; texto: string; botones?: { texto: string; dato: string }[]; discreto?: boolean };
 type Nativo = {
   cola(): string;

@@ -51,7 +51,7 @@ async function tocar(texto, ms = 20_000) {
   const abrir = () => sh(`am start -W -n ${PKG}/co.pilas.lector.MainActivity`);
   /** Cuánto tardan los guardados en este Android: el primero lleva la base completa. */
   const guardados = (p) => p.evaluate(() => performance.getEntriesByName('pilas-guardar').map((x) => `${Math.round(x.duration)}ms/${Math.round(x.detail.peso / 1024)}KB`).join(' '));
-  /** De cada compra: cuánto esperó en la fila y cuánto tardó cada parte (ms). */
+  /** De cada compra (ms): cuánto tardó Android en mostrarla, cuánto esperó en la fila y cada parte de la lectura. */
   const lecturas = (p) => p.evaluate(() => performance.getEntriesByName('pilas-leer').map((x) => JSON.stringify(x.detail).replaceAll('"', '')).join(' '));
   /** Qué tan ocupado está el aparato: cuadros por segundo, demora de un temporizador y quién usa el procesador. */
   const pulso = async (p, donde) => {
@@ -106,7 +106,10 @@ async function tocar(texto, ms = 20_000) {
     await pulso(p, 'en el inicio');
     const sms = Date.now();
     adb('emu', 'sms', 'send', '85540', 'Bancolombia: Compraste $32.500 en EXITO CALI con tu T.Deb *1234');
-    await hasta('anotar el SMS', () => tiene(p, /EXITO/), 45_000);
+    // La app de Mensajes del emulador, recién prendida, a veces tarda en mostrar el SMS: eso no es de Pilas
+    await hasta('que Mensajes muestre el SMS', () => sh('dumpsys notification --noredact').includes('EXITO CALI'), 90_000);
+    console.log(`  Mensajes lo mostró a los ${Date.now() - sms} ms`);
+    await hasta('anotar el SMS', () => tiene(p, /EXITO/), 20_000);
     console.log(`  anotado en ${Date.now() - sms} ms`);
     console.log('  lecturas:', await lecturas(p));
     await hasta('avisar que lo anotó', () => /EXITO/i.test(avisos()), 20_000);
@@ -207,6 +210,7 @@ async function tocar(texto, ms = 20_000) {
       console.log('  la base contesta:', await limite(abierta.evaluate(() => window.PilasLocal.guardar().then(() => 'sí', (x) => String(x)))));
     }
     const registro = intento(() => adb('logcat', '-d', '-v', 'brief'));
+    console.log('  motor:', intento(() => adb('logcat', '-d', '-v', 'time', '-s', 'Pilas')).split('\n').slice(-6).join(' | '));
     fs.writeFileSync(path.join(FOTOS, 'logcat.txt'), registro);
     fs.writeFileSync(path.join(FOTOS, 'avisos.txt'), intento(() => sh('dumpsys notification --noredact')));
     for (const l of registro.split('\n').filter((x) => /chromium.*CONSOLE|AndroidRuntime|onRenderProcessGone|LMK|lowmemorykiller/.test(x)).slice(-12)) console.log(`::error::${l.slice(0, 400)}`);
