@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { BatteryCharging, Check, Fingerprint, Settings, Smartphone, X, Zap } from 'lucide-react';
 import { conectarCelular } from '@/app/actions';
+import { LOCAL } from '@/lib/lugar';
 
 /**
  * Pilas dentro de la app de Android. La app pone window.PilasApp para que esta página active el
@@ -75,14 +76,15 @@ export function useApp() {
 async function activar(e: EstadoApp): Promise<string | null> {
   const app = appNativa();
   if (!app) return 'Abre Pilas desde la app de Android.';
-  const r = await conectarCelular(e.modelo || 'Celular Android');
-  if (!app.conectar(r.llave)) return 'La app no aceptó la conexión. Ciérrala y ábrela otra vez.';
+  // Con todo en el celular no hay a dónde conectarse: solo se prende
+  const llave = LOCAL ? '' : (await conectarCelular(e.modelo || 'Celular Android')).llave;
+  if (!app.conectar(llave)) return 'La app no aceptó la conexión. Ciérrala y ábrela otra vez.';
   if (!e.permiso) app.abrirPermiso();
   return null;
 }
 
 const MOTIVOS: Record<string, string> = {
-  enviada: 'la mandó a tu Pilas',
+  enviada: LOCAL ? 'la leyó Pilas' : 'la mandó a tu Pilas',
   sin_plata: 'no traía plata',
   no_es_banco: 'no es un banco y no decía un pago claro',
   sistema: 'es del celular o de un juego, nunca se lee',
@@ -121,7 +123,7 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
   useEffect(() => {
     const al = (ev: Event) => {
       const d = (ev as CustomEvent<{ ok: boolean; codigo: number; resumen: string }>).detail;
-      setPrueba(d.ok ? `✓ Funciona. Tu Pilas lo leyó así: ${d.resumen}` : d.codigo === 401 ? 'La llave ya no sirve: actívalo otra vez.' : 'No pude llegar a tu Pilas. ¿Hay internet?');
+      setPrueba(d.ok ? `✓ Funciona. Así la leería: ${d.resumen}` : d.codigo === 401 ? 'La llave ya no sirve: actívalo otra vez.' : 'No pude llegar a tu Pilas. ¿Hay internet?');
       refrescar();
     };
     window.addEventListener('pilas-prueba', al);
@@ -163,7 +165,7 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
         </>
       ) : (
         <>
-          <p className="ia-estado"><Check size={16} aria-hidden className="pos" /> <b className="pos">Activo en este celular</b>{e.pendientes > 0 ? <> · {e.pendientes} por mandar (sin internet)</> : null}</p>
+          <p className="ia-estado"><Check size={16} aria-hidden className="pos" /> <b className="pos">Activo en este celular</b>{e.pendientes > 0 ? <> · {e.pendientes} {LOCAL ? 'por leer' : 'por mandar (sin internet)'}</> : null}</p>
           {e.escuchando === false ? (
             <div className="aviso-lector">
               <b>Android todavía no le está pasando las notificaciones a Pilas.</b>
@@ -175,14 +177,14 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
               </ol>
             </div>
           ) : e.escuchando ? (
-            <p className="nota">Escuchando: ha visto {e.vistas ?? 0} {e.vistas === 1 ? 'notificación' : 'notificaciones'}{e.ultimaVista ? `, la última ${hace(e.ultimaVista)}` : ''}. Solo las de plata salen del celular; si no es de un banco, te pregunta antes de anotar.</p>
+            <p className="nota">Escuchando: ha visto {e.vistas ?? 0} {e.vistas === 1 ? 'notificación' : 'notificaciones'}{e.ultimaVista ? `, la última ${hace(e.ultimaVista)}` : ''}. {LOCAL ? 'Ninguna sale del celular' : 'Solo las de plata salen del celular'}; si no es de un banco, te pregunta antes de anotar.</p>
           ) : null}
           <div className="invitacion-botones">
             <button className="btn chico" onClick={() => { setPrueba('Probando…'); app.probar(); }}>Probar</button>
             {app.leerActuales && (
               <button className="btn chico" onClick={() => {
                 const n = app.leerActuales!();
-                avisar(n < 0 ? 'Android aún no conectó el lector: sigue los pasos de arriba' : n ? `Encontré ${n} ${n === 1 ? 'notificación' : 'notificaciones'} de plata: van para tu Pilas` : 'No hay notificaciones de plata en la barra');
+                avisar(n < 0 ? 'Android aún no conectó el lector: sigue los pasos de arriba' : n ? `Encontré ${n} ${n === 1 ? 'notificación' : 'notificaciones'} de plata` : 'No hay notificaciones de plata en la barra');
                 setTimeout(refrescar, 2500);
               }}>Leer las que están en la barra</button>
             )}
@@ -217,14 +219,14 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
                 <span>
                   <b>{d.nombre}</b>
                   <small>
-                    {d.vistas} {d.vistas === 1 ? 'notificación' : 'notificaciones'} · {d.plata ?? 0} con plata · {d.enviadas ?? 0} mandadas
+                    {d.vistas} {d.vistas === 1 ? 'notificación' : 'notificaciones'} · {d.plata ?? 0} con plata · {d.enviadas ?? 0} {LOCAL ? 'leídas' : 'mandadas'}
                     {' · '}la última {hace(d.ultima)}: {MOTIVOS[d.motivo] ?? d.motivo}
                   </small>
                 </span>
               </li>
             ))}
           </ul>
-          <p className="sub">Solo se cuentan; el texto de tus notificaciones no se guarda ni sale del celular si no es de plata.</p>
+          <p className="sub">Solo se cuentan; el texto de las que no son de plata no se guarda.</p>
         </details>
       )}
 
@@ -245,7 +247,7 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
       )}
 
       <div className="celular-extra">
-        {e.bloqueoDisponible && (
+        {!LOCAL && e.bloqueoDisponible && (
           <label className="interruptor">
             <input type="checkbox" defaultChecked={e.bloqueo} onChange={(ev) => { app.bloqueo(ev.currentTarget.checked); avisar(ev.currentTarget.checked ? 'Pilas pedirá tu huella al abrir' : 'Pilas ya no pedirá la huella'); }} />
             <span><b><Fingerprint size={15} aria-hidden /> Pedir huella al abrir Pilas</b><small>Con tu huella, rostro o el PIN del celular.</small></span>
@@ -259,15 +261,15 @@ export function EsteCelular({ avisar, e, refrescar }: { avisar: (m: string) => v
             <X size={14} aria-hidden /> Apagar el registro automático
           </button>
         )}
-        <Actualizaciones e={e} app={app} avisar={avisar} refrescar={refrescar} />
-        <small className="sub">Pilas para Android {e.version} · {e.modelo}</small>
+        {!LOCAL && <Actualizaciones e={e} app={app} avisar={avisar} refrescar={refrescar} />}
+        {!LOCAL && <small className="sub">Pilas para Android {e.version} · {e.modelo}</small>}
       </div>
     </article>
   );
 }
 
 /** La app se actualiza sola: permiso de una vez, estado y "buscar ahora". */
-function Actualizaciones({ e, app, avisar, refrescar }: { e: EstadoApp; app: AppPilas; avisar: (m: string) => void; refrescar: () => void }) {
+export function Actualizaciones({ e, app, avisar, refrescar }: { e: EstadoApp; app: AppPilas; avisar: (m: string) => void; refrescar: () => void }) {
   const [buscando, setBuscando] = useState(false);
   useEffect(() => {
     const al = (ev: Event) => {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Con el celular en oscuro, la página de Pilas también se pone oscura (si el tema está en Automático) -->
+<resources>
+    <style name="Pilas" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+    </style>
+    <color name="fondo">#0D111C</color>
+</resources>

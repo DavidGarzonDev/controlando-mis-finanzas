@@ -11,6 +11,7 @@ import { colorCat, fechaLarga, pesos, todasCategorias } from './util';
 import { IconoCat } from './IconoCat';
 import { Conexiones } from './Conexiones';
 import { Apoyar } from './Apoyar';
+import { DESDE_CHAT } from '@/lib/lugar';
 
 export function Plan({ fijos, metas, retos, r, mes, abrir, avisar }: {
   fijos: Fijo[]; metas: Meta[]; retos: Reto[]; r: Resumen; mes: string; abrir: (e: Editor) => void; avisar: (m: string) => void;
@@ -45,7 +46,7 @@ function Retos({ retos, avisar }: { retos: Reto[]; avisar: (m: string) => void }
       <div className="bloque-cab">
         <div>
           <h2 id="t-plan-retos"><Flame size={18} aria-hidden className="ico-titulo" /> Retos</h2>
-          <p className="sub">Para que ahorrar sea un juego. El bot te avisa si se rompe o si lo logras.</p>
+          <p className="sub">Para que ahorrar sea un juego. Pilas te avisa si se rompe o si lo logras.</p>
         </div>
       </div>
       {activos.length > 0 && (
@@ -142,7 +143,7 @@ function Metas({ metas, abrir }: { metas: Meta[]; abrir: (e: Editor) => void }) 
           <span>Crea tu primera meta: fondo de emergencia, un viaje, la moto…</span>
         </button>
       )}
-      <p className="sub">Desde Telegram: <code>aparté 100 mil para el viaje</code>. Lo que apartas se resta de tu plata libre del mes.</p>
+      <p className="sub">{DESDE_CHAT}: <code>aparté 100 mil para el viaje</code>. Lo que apartas se resta de tu plata libre del mes.</p>
     </section>
   );
 }
@@ -156,7 +157,7 @@ function Topes({ r, abrir }: { r: Resumen; abrir: (e: Editor) => void }) {
       <div className="bloque-cab">
         <div>
           <h2 id="t-plan-topes"><Gauge size={18} aria-hidden className="ico-titulo" /> Topes por categoría</h2>
-          <p className="sub">Cuánto quieres gastar como máximo cada mes. El bot te avisa al llegar al 80 %.</p>
+          <p className="sub">Cuánto quieres gastar como máximo cada mes. Pilas te avisa al llegar al 80 %.</p>
         </div>
         <button className="btn chico" onClick={() => abrir({ tipo: 'topes' })}>{conTope.length ? 'Editar topes' : 'Poner topes'}</button>
       </div>

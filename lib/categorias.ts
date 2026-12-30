@@ -98,4 +98,12 @@ export const PALABRAS_BASE: Record<string, Categoria> = {
   // Salud
   drogueria: 'Salud', medicamento: 'Salud', medicamentos: 'Salud', pastillas: 'Salud',
   medico: 'Salud', cita_medica: 'Salud', odontologo: 'Salud', farmacia: 'Salud',
+  // Comercios que aparecen en los avisos del banco
+  valdez: 'Comida', starbucks: 'Comida', tostao: 'Comida', kfc: 'Comida', mcdonalds: 'Comida', frisby: 'Comida', crepes: 'Comida', kokoriko: 'Comida', presto: 'Comida', subway: 'Comida', dominos: 'Comida', ifood: 'Comida', carulla: 'Comida', olimpica: 'Comida', jumbo: 'Comida', makro: 'Comida', isimo: 'Comida', oxxo: 'Comida',
+  terpel: 'Transporte', primax: 'Transporte', texaco: 'Transporte', biomax: 'Transporte', cabify: 'Transporte', transmilenio: 'Transporte', flypass: 'Transporte', parking: 'Transporte',
+  cinemark: 'Salidas', cinecolombia: 'Salidas',
+  dollarcity: 'Compras', decathlon: 'Compras', zara: 'Compras', miniso: 'Compras', alkosto: 'Compras', ktronix: 'Compras', mercadolibre: 'Compras',
+  homecenter: 'Hogar', ikea: 'Hogar',
+  youtube: 'Servicios', chatgpt: 'Servicios', smartfit: 'Servicios', bodytech: 'Servicios', movistar: 'Servicios', tigo: 'Servicios', vanti: 'Servicios', enel: 'Servicios', codensa: 'Servicios', emcali: 'Servicios', epm: 'Servicios',
+  farmatodo: 'Salud', audifarma: 'Salud', cruzverde: 'Salud', copidrogas: 'Salud',
 };

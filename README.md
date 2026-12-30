@@ -1,6 +1,23 @@
-# Pilas — bot de Telegram + dashboard para tus finanzas
+# Pilas — tus finanzas en el celular, sin servidores
 
-Escribes tus gastos en Telegram (`almuerzo 15 mil`) y los ves en un dashboard web.
+Una app para Android que **anota tus compras sola** leyendo los avisos de tu banco, y donde escribes lo demás como te salga (`almuerzo 15 mil`). Pensada para Colombia: Nequi, Bancolombia, Nu, Davivienda, tarjetas, quincenas y cuotas.
+
+## La forma fácil: solo la app (Android)
+
+1. Descarga **[pilas-android.apk](https://github.com/DavidGarzonDev/controlando-mis-finanzas/releases/latest/download/pilas-android.apk)**, ábrela y acepta instalar.
+   Si **Play Protect** la bloquea (pasa con las apps fuera de la Play Store que leen notificaciones): Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK y **vuelve a activarlo**.
+2. Di qué cuentas usas y cuánto hay en cada una.
+3. Dale el permiso para leer notificaciones. Listo.
+
+Sin registrarte, sin claves y sin servidor: la base de datos vive en tu celular y funciona sin internet. Se abre con tu huella, se actualiza sola y guarda una copia de seguridad cada día (también en un archivo, cuando quieras). Detalles en [`android/README.md`](android/README.md).
+
+**¿Ya usabas Pilas en internet?** Al abrir la app toca **Ya usaba Pilas** y trae tus datos.
+
+---
+
+## La otra forma: tu propia Pilas en internet (bot de Telegram + página web)
+
+Para usarla desde el computador, desde un iPhone o con un bot de Telegram. Cada quien monta la suya con los pasos de abajo. Es independiente de la app: los datos de una no se ven en la otra.
 
 Un intérprete hecho a mano entiende casi todos los mensajes. La inteligencia artificial solo se usa cuando no entiende alguno, para notas de voz y fotos de recibos, y para responder preguntas. **Tú eliges cuál** (Gemini, Claude, OpenAI, Groq, OpenRouter o DeepSeek) con **tu propia clave**.
 
@@ -100,25 +117,17 @@ Solo tu chat puede registrar gastos. Si alguien más encuentra el bot, no puede 
 
 ---
 
-## Paso 7 — Registro automático desde el celular (Android, opcional)
-
-La app **Pilas para Android** es tu Pilas completa en el celular (con tu huella) y, si quieres, lee las notificaciones de tus bancos (Nequi, Bancolombia, Nu, Davivienda… o sus SMS y correos) y registra cada compra sola. Te llega la tarjeta a Telegram para corregir la categoría si hace falta. Reemplaza la versión instalada desde el navegador.
-
-1. En Pilas: **Plan → Conexiones → Registro automático → Descargar la app** e instálala.
-   Si **Play Protect** la bloquea (pasa con las apps fuera de la Play Store que leen notificaciones): Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo**.
-2. Ábrela, escribe la dirección de tu Pilas y entra (clave + código de Telegram).
-3. En el inicio toca **Activar** y activa Pilas en *Acceso a notificaciones*. Si Android dice *Configuración restringida*: en la tarjeta toca **abre los ajustes de la app** → ⋮ → **Permitir configuración restringida**.
-4. En *Plan → Conexiones → Registro automático* toca **Probar**. Listo.
+## Cómo lee las notificaciones la app de Android
 
 **No duplica:**
 - La misma compra que llega por la app del banco, el SMS y el correo cuenta **una** vez.
-- Si ya la habías escrito en el bot (o era un préstamo, una transferencia o una cuenta dividida), no la vuelve a anotar.
+- Si ya la habías escrito en el chat (o era un préstamo, una transferencia o una cuenta dividida), no la vuelve a anotar.
 - Si llega sola y después la escribes (`almuerzo 22 mil`), le pone tu nombre en vez de crear otra.
 - Plata que pasas entre **tus** cuentas (sale de Nequi y entra a Bancolombia) queda como transferencia, no como gasto + ingreso.
 
-**Para que no se confunda:** solo registra sola la plata que avisa un banco, una billetera o un SMS/correo del banco. Los avisos del celular (batería, almacenamiento…) y los juegos nunca se leen, y un número sin pesos (`20 %`, `20 GB`) no cuenta. Si el aviso viene de otra app (Uber, una tienda) o tiene algo raro, te pregunta **¿Lo anoto?** en Telegram y en el inicio. ¿Anotó algo que no era? Toca **No era un gasto**: lo borra, devuelve la plata y, si no era de un banco, aprende a no repetirlo.
+**Para que no se confunda:** solo registra sola la plata que avisa un banco, una billetera o un SMS/correo del banco. Los avisos del celular (batería, almacenamiento…) y los juegos nunca se leen, y un número sin pesos (`20 %`, `20 GB`) no cuenta. Si el aviso viene de otra app (Uber, una tienda) o tiene algo raro, te pregunta **¿Lo anoto?** con una notificación (Sí / No) y en el inicio. ¿Anotó algo que no era? Toca **No era un gasto**: lo borra, devuelve la plata y, si no era de un banco, aprende a no repetirlo.
 
-**Privacidad:** solo salen del celular las notificaciones con un monto y una palabra de movimiento; nunca códigos de verificación ni chats. Van directo a **tu** Pilas con una llave que borras cuando quieras. En la app puedes apagar las apps que no sean de tus bancos. Detalles técnicos en [`android/README.md`](android/README.md).
+**Privacidad:** las notificaciones se leen y se quedan en tu celular. Nunca se leen códigos de verificación ni chats. En la app puedes apagar las apps que no sean de tus bancos. Detalles técnicos en [`android/README.md`](android/README.md).
 
 > iPhone no permite que una app lea las notificaciones de otras, así que esto solo funciona en Android. En iPhone puedes reenviarle al bot la notificación o el SMS del banco y la registra igual.
 
@@ -256,6 +265,9 @@ y en `.env.local`: `DATABASE_URL=postgresql://postgres@localhost:5432/postgres` 
 app/api/telegram/route.ts  → recibe los mensajes de Telegram
 lib/parser.ts              → intérprete hecho a mano (montos y categorías)
 lib/ia.ts                  → la IA que elijas (lib/ia/: gemini, claude, openai y compatibles)
+android/                   → la app de Android (Kotlin)
+movil/                     → las mismas pantallas y la misma lógica, con la base de datos dentro del celular
+lib/respaldo.ts            → copia de todos los datos y cómo restaurarla
 lib/proyecto.ts            → nombre del proyecto y enlaces de donación
 lib/bot.ts                 → comandos y respuestas del bot
 lib/datos.ts               → consultas a la base de datos y cálculo del resumen

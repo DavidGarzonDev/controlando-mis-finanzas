@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.service.notification.NotificationListenerService
 import android.net.Uri
 import android.os.Build
@@ -14,18 +15,86 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Lo que la página de Pilas (abierta dentro de la app) puede pedirle al celular, como window.PilasApp:
- * ver si el registro automático está activo, activarlo con la llave que crea la web, abrir el permiso,
- * apagar una app, probar, y el bloqueo con huella. Solo responde si la página es TU Pilas.
+ * Lo que la página de Pilas puede pedirle al celular, como window.PilasApp: la fila de notificaciones,
+ * avisar, las copias, los permisos y el bloqueo con huella. Solo responde a la página de Pilas.
  */
-class Puente(private val act: MainActivity) {
+class Puente(private val c: Context) {
 
-    private fun permitido() = act.paginaPropia
+    private fun permitido() = Motor.paginaPropia
+
+    /** Lo que necesita pantalla (abrir Ajustes, pedir un permiso) solo funciona con la app a la vista. */
+    private fun conPantalla(f: (MainActivity) -> Unit) {
+        val a = MainActivity.visible ?: return
+        if (permitido()) a.runOnUiThread { f(a) }
+    }
+
+    // ---------- La fila de notificaciones y los avisos ----------
+
+    @JavascriptInterface
+    fun lista() { if (permitido()) Motor.paginaLista() }
+
+    @JavascriptInterface
+    fun hecho(n: Int, bien: Boolean) { if (permitido()) Motor.hecho(n, bien) }
+
+    @JavascriptInterface
+    fun cola(): String = if (permitido() && Config.activo(c)) Cola.todas(c).toString() else "[]"
+
+    @JavascriptInterface
+    fun leida(id: String, estado: String, resumen: String, silenciar: Boolean) { if (permitido()) Cola.leida(c, id, estado, resumen, silenciar) }
+
+    @JavascriptInterface
+    fun fallo(id: String) { if (permitido()) Cola.fallo(c, id) }
+
+    @JavascriptInterface
+    fun avisar(aviso: String) { if (permitido()) try { Avisos.mostrar(c, JSONObject(aviso)) } catch (_: Exception) {} }
+
+    @JavascriptInterface
+    fun puedeAvisar(): Boolean = Avisos.puede(c)
+
+    @JavascriptInterface
+    fun pedirAvisar() = conPantalla { it.pedirPermisoDeAvisar() }
+
+    /** ¿El celular está en modo oscuro? */
+    @JavascriptInterface
+    fun oscuro(): Boolean {
+        val config = (MainActivity.visible ?: c).resources.configuration
+        return config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    // ---------- Copias ----------
+
+    @JavascriptInterface
+    fun guardarRespaldo(json: String): Boolean = permitido() && Respaldo.guardar(c, json)
+
+    @JavascriptInterface
+    fun leerRespaldo(): String = if (permitido()) Respaldo.leer(c) else ""
+
+    @JavascriptInterface
+    fun infoRespaldo(): String = Respaldo.fecha(c).toString()
+
+    @JavascriptInterface
+    fun guardarArchivo(nombre: String, tipo: String, texto: String): Boolean = permitido() && Respaldo.enDescargas(c, nombre, tipo, texto)
+
+    // ---------- Traer los datos de la Pilas de internet ----------
+
+    /** La dirección que usaba esta app antes de tener todo en el celular ("" si nunca tuvo). */
+    @JavascriptInterface
+    fun sitioAnterior(): String = if (permitido()) Config.sitio(c) else ""
+
+    @JavascriptInterface
+    fun traerDe(sitio: String) = conPantalla { it.abrir(Intent(it, TraerActivity::class.java).putExtra("sitio", sitio)) }
+
+    @JavascriptInterface
+    fun leerTraido(): String = if (permitido()) try { TraerActivity.archivo(c).takeIf { it.exists() }?.readText().orEmpty() } catch (_: Exception) { "" } else ""
+
+    @JavascriptInterface
+    fun borrarTraido() { if (permitido()) TraerActivity.archivo(c).delete() }
+
+    // ---------- Registro automático ----------
 
     @JavascriptInterface
     fun estado(): String {
         if (!permitido()) return "{}"
-        val c: Context = act
         val apps = JSONArray()
         Config.appsVistas(c).entries.sortedBy { it.value.lowercase() }.forEach { (paquete, nombre) ->
             apps.put(JSONObject().put("paquete", paquete).put("nombre", nombre).put("activa", !Config.apagada(c, paquete)))
@@ -33,12 +102,11 @@ class Puente(private val act: MainActivity) {
         val historial = JSONArray()
         Config.historial(c).take(8).forEach { historial.put(it) }
         return JSONObject()
-            .put("version", act.version())
+            .put("version", Actualizador.nombreVersion(c))
             .put("modelo", "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}".trim())
-            .put("conectado", Config.conectado(c))
-            .put("errorLlave", Config.errorLlave(c))
+            .put("conectado", Config.activo(c))
             .put("permiso", permisoActivo(c))
-            .put("pendientes", Envio.pendientes(c))
+            .put("pendientes", Cola.pendientes(c))
             .put("escuchando", LectorService.activo != null)
             .put("vistas", Config.notificacionesVistas(c))
             .put("ultimaVista", Config.ultimaNotificacion(c))
@@ -57,38 +125,36 @@ class Puente(private val act: MainActivity) {
             .toString()
     }
 
-    /** La web creó una llave para este celular: desde ahora las notificaciones de plata van a tu Pilas. */
+    /** Prende el registro automático (el parámetro lo usaba la versión con servidor). */
     @JavascriptInterface
-    fun conectar(llave: String): Boolean {
-        if (!permitido() || llave.length < 20) return false
-        Config.guardar(act, Config.sitio(act), llave)
-        Envio.enviarPendientes(act)
+    fun conectar(@Suppress("UNUSED_PARAMETER") llave: String): Boolean {
+        if (!permitido()) return false
+        Config.activar(c, true)
+        Cola.procesar(c)
         return true
     }
 
     @JavascriptInterface
-    fun desconectar() {
-        if (permitido()) Config.desconectar(act, soloLlave = true)
-    }
+    fun desconectar() { if (permitido()) Config.activar(c, false) }
 
     @JavascriptInterface
     fun abrirPermiso() {
-        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        conPantalla { it.abrirPermisoDeLeer() }
     }
 
     @JavascriptInterface
     fun abrirAjustesApp() {
-        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}"))) }
+        conPantalla { it.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }
     }
 
     @JavascriptInterface
     fun abrirBateria() {
-        if (permitido()) act.runOnUiThread { act.abrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        conPantalla { it.abrir(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
     }
 
     @JavascriptInterface
     fun cambiarApp(paquete: String, activa: Boolean) {
-        if (permitido()) Config.cambiarApagada(act, paquete, !activa)
+        if (permitido()) Config.cambiarApagada(c, paquete, !activa)
     }
 
     /** Lee las notificaciones que ya están en la barra. -1 si Android no tiene conectado el lector. */
@@ -102,8 +168,8 @@ class Puente(private val act: MainActivity) {
     @JavascriptInterface
     fun reiniciarLector() {
         if (!permitido()) return
-        val pm = act.packageManager
-        val comp = ComponentName(act, LectorService::class.java)
+        val pm = c.packageManager
+        val comp = ComponentName(c, LectorService::class.java)
         try {
             pm.setComponentEnabledSetting(comp, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
             pm.setComponentEnabledSetting(comp, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
@@ -114,7 +180,6 @@ class Puente(private val act: MainActivity) {
     /** Xiaomi, Redmi, POCO, Huawei, Oppo, Vivo…: "Inicio automático", sin el cual el sistema no le pasa notificaciones. */
     @JavascriptInterface
     fun abrirInicioAutomatico() {
-        if (!permitido()) return
         val candidatos = listOf(
             ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
             ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
@@ -123,29 +188,28 @@ class Puente(private val act: MainActivity) {
             ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
             ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
         )
-        act.runOnUiThread {
-            for (c in candidatos) {
-                try { act.startActivity(Intent().setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@runOnUiThread } catch (_: Exception) {}
+        conPantalla { a ->
+            for (x in candidatos) {
+                try { a.startActivity(Intent().setComponent(x).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return@conPantalla } catch (_: Exception) {}
             }
-            act.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${act.packageName}")))
+            a.abrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")))
         }
     }
 
     /** Una sola vez: permitir que Pilas instale sus propias actualizaciones. */
     @JavascriptInterface
     fun permitirActualizaciones() {
-        if (!permitido() || Build.VERSION.SDK_INT < 26) return
-        act.runOnUiThread { act.abrir(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}"))) }
+        conPantalla { it.abrir(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))) }
     }
 
     /** Busca ya una versión nueva; la página recibe "pilas-actualizacion" con lo que encontró. */
     @JavascriptInterface
     fun buscarActualizacion() {
         if (!permitido()) return
-        val app = act.applicationContext
         Thread {
-            val lista = Actualizador.buscar(app, forzar = true)
-            act.avisarPagina("pilas-actualizacion", JSONObject().put("lista", lista).put("publicada", Actualizador.ultimaVista(app)))
+            val lista = Actualizador.buscar(c, forzar = true)
+            val detalle = JSONObject().put("lista", lista).put("publicada", Actualizador.ultimaVista(c))
+            Motor.decir("window.dispatchEvent(new CustomEvent('pilas-actualizacion',{detail:$detalle}))")
         }.start()
     }
 
@@ -153,36 +217,23 @@ class Puente(private val act: MainActivity) {
     @JavascriptInterface
     fun instalarActualizacion(): Boolean {
         if (!permitido()) return false
-        return Actualizador.instalar(act.applicationContext, pedida = true)
+        return Actualizador.instalar(c, pedida = true)
     }
 
     @JavascriptInterface
     fun bloqueo(activo: Boolean) {
-        if (permitido()) Config.cambiarBloqueo(act, activo)
+        if (permitido()) Config.cambiarBloqueo(c, activo)
     }
 
     /** La web cambió de tema (claro/oscuro): la barra de arriba toma el color nuevo. */
     @JavascriptInterface
     fun pintar() {
-        act.runOnUiThread { act.pintarBarras() }
+        conPantalla { it.pintarBarras() }
     }
 
-    /** Manda una compra de mentiras (no se guarda) y le cuenta a la página cómo la leyó tu Pilas. */
+    /** Lee una compra de mentiras (no se guarda) y la página muestra cómo quedaría. */
     @JavascriptInterface
-    fun probar() {
-        if (!permitido()) return
-        Thread {
-            val r = try {
-                Envio.post(act, JSONObject().put("texto", "Pagaste \$1.000 en PRUEBA PILAS").put("app", "Prueba").put("prueba", true))
-            } catch (_: Exception) { null }
-            val detalle = JSONObject()
-                .put("ok", r != null && r.codigo in 200..299)
-                .put("codigo", r?.codigo ?: 0)
-                .put("resumen", r?.json?.optString("resumen").orEmpty())
-            if (r?.codigo == 401) Config.marcarErrorLlave(act, "Esa llave ya no existe. Activa el registro otra vez.")
-            act.avisarPagina("pilas-prueba", detalle)
-        }.start()
-    }
+    fun probar() { if (permitido()) Motor.pedir(c, "PilasLocal.probar()") }
 
     private fun diagnostico(c: Context): JSONArray {
         val d = Config.diagnostico(c)

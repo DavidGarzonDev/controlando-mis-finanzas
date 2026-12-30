@@ -1,31 +1,47 @@
 # Pilas para Android
 
-**Tu Pilas completa en una app** (resumen, movimientos, billetera, plan), protegida con tu huella, que además lee las notificaciones de plata del celular (app del banco, SMS o correo) y las registra solas sin duplicar.
+**Todo Pilas en una app**: resumen, movimientos, billetera, plan y chat, con la base de datos adentro. No necesita servidor, cuenta ni internet.
 
-- La primera vez pide la dirección de tu Pilas (la misma que abres en el navegador) y entras con tu clave + código de Telegram. Marca *Recordar este dispositivo*.
-- El registro automático se activa desde adentro: en el inicio sale **Activar**, o en *Plan → Conexiones → Registro automático*.
-- Como todo vive en tu Pilas, las mejoras llegan solas. Y la app nativa **se actualiza sola**: busca la versión nueva en *Releases*, revisa que esté firmada con la misma llave y la instala cuando sales de la app (Android 12+ sin preguntar desde la segunda vez; la primera, Android pide confirmar). Se activa una vez en *Registro automático → Activar actualizaciones automáticas*.
+- **Anota sola.** Lee las notificaciones de plata (app del banco, SMS, correo), las registra sin duplicar y te avisa. Funciona con la app cerrada.
+- **Pregunta cuando duda.** La notificación trae los botones *Sí, anótalo* y *No era*; se responden sin abrir la app.
+- **Chat.** Escribes `almuerzo 15 mil con nequi`, `¿cómo voy?` o `deshacer`.
+- **Con tu huella** (Android 11 o más), rostro o PIN.
+- **Se actualiza sola** desde *Releases*, y solo instala versiones firmadas con su misma llave.
 
-- Hecha en Kotlin, **sin librerías de terceros**: solo lo que trae Android.
-- Solo salen del celular las notificaciones que tienen un monto en pesos y una palabra de movimiento ("compraste", "pagaste", "recibiste"…). **Nunca** se mandan códigos de verificación ni mensajes de chats (Telegram, WhatsApp…). Las reglas están en `Filtro.kt` y son las mismas de `lib/notificaciones.ts`: si cambias una, cambia la otra y corre `npx tsx scripts/casos-notificaciones.ts` y `npx tsx scripts/casos-fuentes.ts`.
-- Los avisos del sistema (batería, almacenamiento…), los juegos y los SMS de personas **no salen del celular**. De una app que no es un banco solo sale lo que dice claro que pagaste o recibiste, y Pilas pregunta antes de anotarlo.
-- Van directo a la dirección de tu Pilas, con una llave que solo sirve para ese celular (la borras en la web y deja de funcionar).
-- Sin señal, quedan en cola y se mandan solas cuando vuelve el internet.
+## Qué sale del celular
 
-## Instalar
+Nada de tus movimientos, salvo que tú lo pidas. La app usa internet para: buscar actualizaciones (GitHub), el dólar del día (datos.gov.co), los logos de bancos y comercios (Google) y, **solo si la activas**, la inteligencia artificial (Google Gemini recibe el texto o la foto y un resumen de tus movimientos). La página de la app no puede conectarse a nada más: la lista está en `PaginaLocal.kt`.
 
-1. En Pilas (web): **Plan → Conexiones → Registro automático → Descargar la app**. Abre el archivo y acepta instalar.
-   Si **Play Protect** dice *"Se bloqueó la app para proteger tu dispositivo"*: Play Store → tu foto → **Play Protect** → ⚙️ → apaga **Analizar apps con Play Protect**, instala el APK desde *Archivos → Descargas* y **vuelve a activarlo** enseguida.
-2. Abre la app, escribe la dirección de tu Pilas y entra.
-3. En el inicio toca **Activar** y luego activa Pilas en "Acceso a notificaciones".
-   Si Android dice *Configuración restringida*: **Abrir ajustes de la app** → ⋮ → **Permitir configuración restringida**, y vuelve a intentar.
-4. **Enviar prueba** para ver que tu Pilas responde.
+No se leen códigos de verificación, chats (WhatsApp, Telegram…), avisos del sistema ni juegos. Las reglas están en `Filtro.kt` y son las mismas de `lib/notificaciones.ts`: si cambias una, cambia la otra y corre `npx tsx movil/pruebas/local.ts casos-notificaciones` y `casos-fuentes`.
+
+## Copias de seguridad
+
+- **Sola, cada día**, en el celular. Si tienes prendidas las copias de Android (Ajustes → Google → Copia de seguridad), sube a tu cuenta de Google y aparece al instalar Pilas en otro celular.
+- **En un archivo**, cuando quieras: Ajustes → Copia de seguridad → *Guardar en un archivo*. Ábrelo en otro celular con *Abrir una copia*.
+
+## Si deja de anotar
+
+- Android dice *Configuración restringida*: Ajustes del celular → Apps → Pilas → ⋮ → **Permitir configuración restringida**, y vuelve a dar el permiso.
+- Xiaomi, Huawei, Oppo, Vivo…: activa **Inicio automático** y quita la optimización de batería (hay botones en Ajustes de Pilas).
+
+## Cómo está hecha
+
+- `movil/` arma las pantallas de `components/` y la lógica de `lib/` con Postgres dentro del celular ([PGlite](https://pglite.dev)). Queda en `app/src/main/assets/app`.
+- `Motor.kt` tiene esa página: se ve con la app abierta y se prende sin pantalla para leer una compra con la app cerrada.
+- `LectorService.kt` y `Filtro.kt` leen las notificaciones; `Cola.kt` las guarda hasta que quedan anotadas; `Avisos.kt` te avisa.
+- En Kotlin no hay librerías de terceros.
 
 ## Compilar
 
-GitHub Actions la compila sola (`.github/workflows/android.yml`) y en `main` la publica en *Releases* como `pilas-android.apk`.
+GitHub Actions la compila sola (`.github/workflows/android.yml`). En `main` la publica en *Releases* como `pilas-android.apk`. En las ramas arma **Pilas prueba**, que se instala al lado, y la prueba en un emulador (`movil/pruebas/android.cjs`).
 
-En tu computador: abre la carpeta `android/` en Android Studio, o con Gradle 8.10+ y el SDK de Android: `gradle assembleRelease`.
+En tu computador, con Node 22 y el SDK de Android:
+
+```bash
+npm ci && npm run movil && cd android && gradle assembleRelease
+```
+
+Sin Android, en el navegador: `node movil/pruebas/navegador.cjs`.
 
 ### Firma estable (opcional, recomendado)
 

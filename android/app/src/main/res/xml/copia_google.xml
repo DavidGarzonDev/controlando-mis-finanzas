@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 o menos: a tu cuenta de Google solo sube la copia de seguridad de Pilas, nada más -->
+<full-backup-content>
+    <include domain="file" path="respaldo/pilas.json" />
+</full-backup-content>

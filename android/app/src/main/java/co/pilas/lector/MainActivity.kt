@@ -1,10 +1,11 @@
 package co.pilas.lector
 
-import android.annotation.SuppressLint
+import android.Manifest
 import android.app.Activity
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,36 +15,25 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
-import android.os.Environment
 import android.os.SystemClock
-import android.text.InputType
+import android.service.notification.NotificationListenerService
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.webkit.CookieManager
-import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
- * La app Pilas: tu Pilas completa (resumen, movimientos, billetera, plan) a pantalla completa,
- * protegida con tu huella, y el registro automático de compras leyendo las notificaciones del banco.
- * La primera vez pide la dirección de tu Pilas (la misma que abres en el navegador).
+ * La app Pilas: resumen, movimientos, billetera, plan y chat, protegida con tu huella.
+ * Todo vive en el celular; la página la maneja Motor y aquí solo se muestra.
  */
 class MainActivity : Activity() {
 
@@ -52,27 +42,25 @@ class MainActivity : Activity() {
         @Volatile
         var visible: MainActivity? = null
             private set
+
+        private const val ELEGIR = 7
+        private const val AVISAR = 8
+        /** Con un WebView más viejo la base de datos y las pantallas no funcionan. */
+        private const val WEBVIEW_MINIMO = 111
     }
 
-    private val fondo = Color.parseColor("#EEF1FB")
-    private val tinta = Color.parseColor("#141A2E")
-    private val gris = Color.parseColor("#5B6475")
+    private val oscuro get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val fondo get() = Color.parseColor(if (oscuro) "#0D111C" else "#EEF1FB")
+    private val tinta get() = Color.parseColor(if (oscuro) "#EEF1FB" else "#141A2E")
+    private val gris get() = Color.parseColor(if (oscuro) "#A9B2C8" else "#5B6475")
     private val azul = Color.parseColor("#3647E0")
 
     private lateinit var raiz: FrameLayout
-    private var web: WebView? = null
     private var carga: View? = null
-    private var sinInternet: View? = null
     private var candado: View? = null
-
-    /** true mientras la página abierta es TU Pilas (el puente solo le responde a ella). */
-    @Volatile
-    var paginaPropia = false
-        private set
-
-    private var hostPilas = ""
     private var desbloqueada = false
     private var salioEn = 0L
+    private var archivoElegido: ValueCallback<Array<Uri>>? = null
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -80,26 +68,36 @@ class MainActivity : Activity() {
         setContentView(raiz)
         window.statusBarColor = fondo
         window.navigationBarColor = fondo
-        barrasClaras(true)
-        manejarEnlace(intent)
-        if (Config.tieneSitio(this)) abrirPilas(estado) else mostrarBienvenida()
+        barrasClaras(!oscuro)
+        // Girar el celular o cambiar de tema no vuelve a pedir la huella
+        desbloqueada = estado?.getBoolean("desbloqueada") == true
+        reabrir()
+        if (estado == null) mirarIntent(intent)
+        Tareas.programarDia(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        manejarEnlace(intent)
+        mirarIntent(intent)
+    }
+
+    /** Tocaste una notificación de Pilas: se abre el chat. */
+    private fun mirarIntent(i: Intent?) {
+        if (i?.getBooleanExtra("chat", false) == true) Motor.pedir(this, "PilasLocal.abrirChat()")
     }
 
     override fun onResume() {
         super.onResume()
-        // Volver de Ajustes (permiso de notificaciones) → la página se actualiza sola
-        avisarPagina("pilas-volvio", JSONObject())
-        pedirHuellaSiToca()
-        Envio.enviarPendientes(this)
-        if (LectorService.activo == null && Puente.permisoActivo(this)) {
-            try { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, LectorService::class.java)) } catch (_: Exception) {}
-        }
         visible = this
+        // Volver de Ajustes (permiso de notificaciones) → la página se actualiza sola
+        Motor.decir("window.__pilasTema&&__pilasTema();window.dispatchEvent(new CustomEvent('pilas-volvio'))")
+        pedirHuellaSiToca()
+        if (Puente.permisoActivo(this)) {
+            if (LectorService.activo == null) {
+                try { NotificationListenerService.requestRebind(ComponentName(this, LectorService::class.java)) } catch (_: Exception) {}
+            }
+            Cola.procesar(this)
+        }
         // Actualizaciones: revisa (cada 6 horas) y deja descargada la versión nueva; se instala al salir de la app
         Actualizador.programar(this)
         val app = applicationContext
@@ -116,16 +114,33 @@ class MainActivity : Activity() {
         super.onPause()
         if (visible === this) visible = null
         salioEn = SystemClock.elapsedRealtime()
-        CookieManager.getInstance().flush()
+        Motor.decir("window.PilasLocal&&PilasLocal.guardar()")
     }
 
     override fun onStop() {
         super.onStop()
         // Saliste de la app: buen momento para instalar la versión nueva sin cerrártela mientras la usas
-        if (Actualizador.descargada(this) && !Config.prefs(this).getBoolean("confirmar_actualizacion", false)) {
+        if (archivoElegido == null && Actualizador.descargada(this) && !Config.prefs(this).getBoolean("confirmar_actualizacion", false)) {
             val app = applicationContext
-            Thread { Actualizador.instalar(app) }.start()
+            Motor.pedir(app, "PilasLocal.guardar()") { Thread { if (visible == null) Actualizador.instalar(app) }.start() }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        archivoElegido?.onReceiveValue(null)
+        archivoElegido = null
+        Motor.soltar(this)
+    }
+
+    override fun onSaveInstanceState(estado: Bundle) {
+        super.onSaveInstanceState(estado)
+        if (isChangingConfigurations) estado.putBoolean("desbloqueada", desbloqueada)
+    }
+
+    @Deprecated("Atrás navega dentro de Pilas antes de cerrar la app")
+    override fun onBackPressed() {
+        if (candado != null || !Motor.atras()) @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     /** "¿Quieres actualizar esta app?" de Android (solo la primera vez, o en celulares que siempre lo piden). */
@@ -137,230 +152,122 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onSaveInstanceState(estado: Bundle) {
-        super.onSaveInstanceState(estado)
-        web?.saveState(estado)
-    }
-
-    @Deprecated("Atrás navega dentro de Pilas antes de cerrar la app")
-    override fun onBackPressed() {
-        val w = web
-        if (w != null && w.canGoBack() && candado == null) w.goBack() else super.onBackPressed()
-    }
-
-    fun version(): String = try {
-        @Suppress("DEPRECATION")
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0"
-    } catch (_: Exception) { "1.0" }
-
     fun abrir(i: Intent) {
         try { startActivity(i) } catch (_: ActivityNotFoundException) { aviso("Este celular no tiene esa opción.") }
     }
 
-    // ---------------------------------------------------------------------------
-    // Enlace pilas://conectar (desde la web en otro navegador)
-
-    private fun manejarEnlace(i: Intent?) {
-        val datos = i?.data?.toString() ?: return
-        val r = Config.leerEnlace(datos) ?: return aviso("Ese enlace no sirve. Créalo otra vez en Pilas.")
-        val cambioSitio = r.first != Config.sitio(this)
-        Config.guardar(this, r.first, r.second)
-        aviso("Registro automático conectado")
-        setIntent(Intent(this, MainActivity::class.java))
-        if (cambioSitio || web == null) abrirPilas(null)
+    /** Directo al interruptor de Pilas en "Acceso a notificaciones" (Android 11+), o a la lista. */
+    fun abrirPermisoDeLeer() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val directo = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(this, LectorService::class.java).flattenToString())
+            try { startActivity(directo); return } catch (_: Exception) {}
+        }
+        abrir(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
-    // ---------------------------------------------------------------------------
-    // Primera vez: ¿cuál es tu Pilas?
-
-    private fun mostrarBienvenida() {
-        web?.destroy(); web = null
-        raiz.removeAllViews()
-        val caja = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(28), dp(72), dp(28), dp(28))
-        }
-        caja.addView(ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(84))
-        })
-        caja.addView(texto("Pilas", 32f, negrita = true).centrado().margen(arriba = 16))
-        caja.addView(texto("Tu plata, bajo control.", 17f, color = gris).centrado().margen(arriba = 2, abajo = 28))
-        caja.addView(texto("¿Cuál es la dirección de tu Pilas? Es la misma que abres en el navegador.", 15f, color = tinta).margen(abajo = 8))
-        val campo = EditText(this).apply {
-            hint = "tu-pilas.vercel.app"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setSingleLine()
-            textSize = 17f
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat(); setStroke(dp(1), Color.parseColor("#C9D0EA")) }
-        }
-        caja.addView(campo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val estado = texto("", 14f, color = Color.parseColor("#C2272D")).margen(arriba = 8)
-        caja.addView(estado)
-        val continuar = boton("Continuar") {}
-        caja.addView(continuar)
-        caja.addView(texto("¿Aún no tienes tu Pilas? Es gratis: mira cómo crearla en github.com/DavidGarzonDev/controlando-mis-finanzas", 13f, color = gris).centrado().margen(arriba = 24))
-
-        val probar = {
-            val sitio = Config.normalizarSitio(campo.text.toString())
-            if (sitio == null) {
-                estado.text = "Escribe la dirección, por ejemplo tu-pilas.vercel.app"
-            } else {
-                continuar.isEnabled = false
-                continuar.text = "Buscando tu Pilas…"
-                estado.text = ""
-                Thread {
-                    val ok = esPilas(sitio)
-                    runOnUiThread {
-                        continuar.isEnabled = true
-                        continuar.text = "Continuar"
-                        if (ok) { Config.guardarSitio(this, sitio); abrirPilas(null) }
-                        else estado.text = "No encontré una Pilas en $sitio. Revisa la dirección y tu internet."
-                    }
-                }.start()
-            }
-        }
-        continuar.setOnClickListener { probar() }
-        campo.setOnEditorActionListener { _, _, _ -> probar(); true }
-        raiz.addView(caja)
-    }
-
-    /** ¿En esa dirección hay una Pilas? (su manifiesto dice "Pilas") */
-    private fun esPilas(sitio: String): Boolean = try {
-        val con = URL("$sitio/manifest.webmanifest").openConnection() as HttpURLConnection
-        con.connectTimeout = 10_000
-        con.readTimeout = 10_000
-        val ok = con.responseCode == 200 && con.inputStream.bufferedReader().use { it.readText() }.contains("Pilas")
-        con.disconnect()
-        ok
-    } catch (_: Exception) { false }
+    fun abrirAfuera(url: Uri) = abrir(Intent(Intent.ACTION_VIEW, url))
 
     // ---------------------------------------------------------------------------
-    // Tu Pilas a pantalla completa
+    // La página de Pilas
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun abrirPilas(estado: Bundle?) {
+    /** Muestra Pilas (también después de que Android cerró la página por falta de memoria). */
+    fun reabrir() {
         raiz.removeAllViews()
-        web?.destroy()
-        hostPilas = Uri.parse(Config.sitio(this)).host.orEmpty()
-        val w = WebView(this)
-        web = w
-        w.setBackgroundColor(fondo)
-        w.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            setSupportZoom(false)
-            builtInZoomControls = false
-            textZoom = 100
-            userAgentString = "$userAgentString PilasAndroid/${version()}"
-        }
-        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(w, false) }
-        w.addJavascriptInterface(Puente(this), "PilasApp")
-        w.webChromeClient = WebChromeClient()
-        w.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = desvio(request.url)
-
-            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                paginaPropia = Uri.parse(url ?: "").let { it.scheme == "https" && it.host == hostPilas }
-            }
-
-            override fun onPageFinished(view: WebView, url: String?) {
-                paginaPropia = Uri.parse(url ?: "").let { it.scheme == "https" && it.host == hostPilas }
-                carga?.let { raiz.removeView(it) }
-                carga = null
-                pintarBarras()
-                CookieManager.getInstance().flush()
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) mostrarSinInternet()
-            }
-        }
-        w.setDownloadListener { url, agente, disposicion, tipo, _ -> descargar(url, agente, disposicion, tipo) }
-        raiz.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        carga = null
+        candado = null
+        val version = try { WebView.getCurrentWebViewPackage()?.versionName } catch (_: Exception) { null }
+        val numero = version?.substringBefore('.')?.toIntOrNull()
+        if (numero != null && numero < WEBVIEW_MINIMO) return mostrarWebViewViejo()
         mostrarCarga()
-        if (estado == null || w.restoreState(estado) == null) w.loadUrl(Config.sitio(this))
+        if (!Motor.mostrarEn(this, raiz)) return mostrarWebViewViejo()
         pedirHuellaSiToca()
     }
 
-    /** Dentro de tu Pilas se navega en la app; lo de afuera (Telegram, GitHub, PayPal) se abre en su app. */
-    private fun desvio(url: Uri): Boolean {
-        if (url.scheme == "pilas") { manejarEnlace(Intent(Intent.ACTION_VIEW, url)); return true }
-        if (url.scheme == "intent") {
-            try {
-                val i = Intent.parseUri(url.toString(), Intent.URI_INTENT_SCHEME)
-                if (i.data?.scheme == "pilas") manejarEnlace(i) else abrir(Intent(Intent.ACTION_VIEW, i.data ?: return true))
-            } catch (_: Exception) {}
-            return true
-        }
-        if (url.scheme == "https" && url.host == hostPilas) return false
-        abrir(Intent(Intent.ACTION_VIEW, url))
-        return true
+    /** La página ya se ve: se quita la pantalla de carga. */
+    fun paginaVisible() {
+        carga?.let { raiz.removeView(it) }
+        carga = null
+        pintarBarras()
     }
 
     private fun mostrarCarga() {
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(fondo)
-            addView(ImageView(this@MainActivity).apply { setImageResource(R.mipmap.ic_launcher); layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)) })
+        val c = columna().apply {
+            addView(logo())
             addView(ProgressBar(this@MainActivity).apply { isIndeterminate = true }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(24) })
         }
         carga = c
-        raiz.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        raiz.addView(c, llenar())
     }
 
-    private fun mostrarSinInternet() {
-        carga?.let { raiz.removeView(it) }; carga = null
-        sinInternet?.let { raiz.removeView(it) }
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(fondo)
+    private fun mostrarWebViewViejo() {
+        raiz.removeAllViews()
+        carga = null
+        raiz.addView(columna().apply {
             setPadding(dp(32), 0, dp(32), 0)
-            addView(texto("Sin conexión", 22f, negrita = true).centrado())
-            addView(texto("No pude abrir tu Pilas. Revisa el internet e inténtalo otra vez. Las compras que lleguen mientras tanto se guardan y se mandan después.", 15f, color = gris).centrado().margen(arriba = 8, abajo = 8))
-            addView(boton("Reintentar") { sinInternet?.let { raiz.removeView(it) }; sinInternet = null; mostrarCarga(); web?.reload() })
-            addView(boton("Cambiar la dirección de mi Pilas", secundario = true) { Config.desconectar(this@MainActivity); mostrarBienvenida() })
-        }
-        sinInternet = c
-        raiz.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(logo())
+            addView(texto("Falta actualizar una pieza de Android", 20f, negrita = true).margen(arriba = 18))
+            addView(texto("Pilas usa el \"WebView del sistema\" y el de este celular es muy viejo. Actualízalo en Play Store y vuelve a abrir Pilas. Tus datos siguen aquí.", 15f, color = gris).margen(arriba = 8))
+            addView(boton("Actualizar en Play Store") { abrirAfuera(Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")) })
+            addView(boton("Ya lo actualicé") { reabrir() })
+        }, llenar())
     }
 
-    /** El Excel de movimientos (y cualquier descarga) se baja con tu sesión a la carpeta Descargas. */
-    private fun descargar(url: String, agente: String, disposicion: String?, tipo: String?) {
-        try {
-            val nombre = URLUtil.guessFileName(url, disposicion, tipo)
-            val pedido = DownloadManager.Request(Uri.parse(url))
-                .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url).orEmpty())
-                .addRequestHeader("User-Agent", agente)
-                .setMimeType(tipo)
-                .setTitle(nombre)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            if (Build.VERSION.SDK_INT >= 29) pedido.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, nombre)
-            else pedido.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, nombre)
-            getSystemService(DownloadManager::class.java)?.enqueue(pedido)
-            aviso("Descargando $nombre")
-        } catch (_: Exception) {
-            aviso("No pude descargar el archivo.")
+    // ---------------------------------------------------------------------------
+    // Permiso de avisar y elegir archivos (abrir una copia, la foto de un recibo)
+
+    fun pedirPermisoDeAvisar() {
+        if (Avisos.puede(this)) return
+        val yaDijoNo = Config.prefs(this).getBoolean("pidio_avisar", false)
+        if (Build.VERSION.SDK_INT >= 33 && (!yaDijoNo || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            Config.prefs(this).edit().putBoolean("pidio_avisar", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), AVISAR)
+        } else {
+            abrir(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
         }
+    }
+
+    override fun onRequestPermissionsResult(codigo: Int, permisos: Array<out String>, r: IntArray) {
+        super.onRequestPermissionsResult(codigo, permisos, r)
+        Motor.decir("window.dispatchEvent(new CustomEvent('pilas-volvio'))")
+    }
+
+    fun elegirArchivo(recibir: ValueCallback<Array<Uri>>, p: WebChromeClient.FileChooserParams): Boolean {
+        archivoElegido?.onReceiveValue(null)
+        archivoElegido = recibir
+        val fotos = p.acceptTypes.any { it.startsWith("image/") }
+        // Para las copias se dejan ver todos los archivos: muchas apps no saben que un .json es un .json
+        val i = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if (fotos) "image/*" else "*/*")
+        return try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, ELEGIR)
+            true
+        } catch (_: ActivityNotFoundException) {
+            archivoElegido = null
+            aviso("Este celular no tiene cómo elegir archivos.")
+            false
+        }
+    }
+
+    @Deprecated("Sin librerías: es la forma que trae Android")
+    override fun onActivityResult(codigo: Int, resultado: Int, datos: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(codigo, resultado, datos)
+        if (codigo != ELEGIR) return
+        archivoElegido?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultado, datos))
+        archivoElegido = null
     }
 
     // ---------------------------------------------------------------------------
     // Barras del celular del mismo color que la página (claro u oscuro)
 
-    fun pintarBarras() {
-        web?.evaluateJavascript("getComputedStyle(document.body).backgroundColor") { v ->
-            val m = Regex("""rgba?\((\d+),\s*(\d+),\s*(\d+)""").find(v ?: "") ?: return@evaluateJavascript
-            val (r, g, b) = m.destructured
-            val color = Color.rgb(r.toInt(), g.toInt(), b.toInt())
-            window.statusBarColor = color
-            window.navigationBarColor = color
-            barrasClaras((r.toInt() * 299 + g.toInt() * 587 + b.toInt() * 114) / 1000 > 140)
-        }
+    fun pintarBarras() = Motor.preguntar("getComputedStyle(document.body).backgroundColor") { v ->
+        val m = Regex("""rgba?\((\d+),\s*(\d+),\s*(\d+)""").find(v) ?: return@preguntar
+        val (r, g, b) = m.destructured
+        val color = Color.rgb(r.toInt(), g.toInt(), b.toInt())
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        barrasClaras((r.toInt() * 299 + g.toInt() * 587 + b.toInt() * 114) / 1000 > 140)
     }
 
     @Suppress("DEPRECATION")
@@ -371,38 +278,28 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = f
     }
 
-    /** Le cuenta algo a la página (por ejemplo, el resultado de "Probar") como un evento de JavaScript. */
-    fun avisarPagina(evento: String, detalle: JSONObject) {
-        runOnUiThread {
-            web?.evaluateJavascript("window.dispatchEvent(new CustomEvent('$evento', { detail: $detalle }))", null)
-        }
-    }
-
     // ---------------------------------------------------------------------------
     // Bloqueo con huella: al abrir la app y si estuvo cerrada más de 3 minutos
 
     private fun pedirHuellaSiToca() {
-        if (web == null || !Config.bloqueo(this) || !Puente.bloqueoDisponible(this) || Build.VERSION.SDK_INT < 30) return
+        if (!Config.bloqueo(this) || !Puente.bloqueoDisponible(this) || Build.VERSION.SDK_INT < 30) return
         val ausente = salioEn > 0 && SystemClock.elapsedRealtime() - salioEn > 3 * 60_000
         if (desbloqueada && !ausente) return
         desbloqueada = false
+        if (candado != null) return
         mostrarCandado()
         pedirHuella()
     }
 
     private fun mostrarCandado() {
-        if (candado != null) return
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(fondo)
+        val c = columna().apply {
             isClickable = true
-            addView(ImageView(this@MainActivity).apply { setImageResource(R.mipmap.ic_launcher); layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)) })
-            addView(texto("Pilas está bloqueada", 20f, negrita = true).centrado().margen(arriba = 18))
+            addView(logo())
+            addView(texto("Pilas está bloqueada", 20f, negrita = true).margen(arriba = 18))
             addView(boton("Desbloquear") { pedirHuella() }.apply { layoutParams = LinearLayout.LayoutParams(dp(220), dp(50)).apply { topMargin = dp(18) } })
         }
         candado = c
-        raiz.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        raiz.addView(c, llenar())
     }
 
     private fun pedirHuella() {
@@ -415,6 +312,7 @@ class MainActivity : Activity() {
         prompt.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 desbloqueada = true
+                salioEn = 0
                 candado?.let { raiz.removeView(it) }
                 candado = null
             }
@@ -424,33 +322,38 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------------------
     // Piezas (sin XML ni librerías)
 
+    private fun llenar() = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+    private fun columna() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setBackgroundColor(fondo)
+    }
+
+    private fun logo() = ImageView(this).apply { setImageResource(R.mipmap.ic_launcher); layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)) }
+
     private fun texto(t: String, tam: Float, negrita: Boolean = false, color: Int = tinta) = TextView(this).apply {
         text = t
         textSize = tam
         setTextColor(color)
         if (negrita) typeface = Typeface.DEFAULT_BOLD
         setLineSpacing(0f, 1.15f)
+        gravity = Gravity.CENTER_HORIZONTAL
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
     }
 
-    private fun TextView.centrado(): TextView { gravity = Gravity.CENTER_HORIZONTAL; textAlignment = View.TEXT_ALIGNMENT_CENTER; return this }
-
-    private fun boton(t: String, secundario: Boolean = false, accion: () -> Unit) = Button(this).apply {
+    private fun boton(t: String, accion: () -> Unit) = Button(this).apply {
         text = t
         isAllCaps = false
         textSize = 16f
-        setTextColor(if (secundario) azul else Color.WHITE)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            if (secundario) { setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#C9D0EA")) } else setColor(azul)
-        }
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(azul) }
         setOnClickListener { accion() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(12) }
     }
 
-    private fun <T : View> T.margen(arriba: Int = 0, abajo: Int = 0): T {
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(arriba); bottomMargin = dp(abajo)
-        }
+    private fun <T : View> T.margen(arriba: Int = 0): T {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(arriba) }
         return this
     }
 

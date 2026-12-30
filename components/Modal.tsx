@@ -14,6 +14,7 @@ import { colorCat, pesos, todasCategorias } from './util';
 import { IconoCat } from './IconoCat';
 import { RegistroRapido } from './Registro';
 import { Plastico, SelloBanco } from './Plastico';
+import { DESDE_CHAT } from '@/lib/lugar';
 
 export type Editor =
   | { tipo: 'nuevo'; modo: Modo }
@@ -412,7 +413,7 @@ export function Modal({ editor, cuentas, metas, r, cerrar, avisar }: {
                 <small>Los gastos que registres sin decir de dónde salen se descuentan de esta cuenta.</small>
               </span>
             </label>
-            <p className="nota">El saldo lo actualizas tú cuando quieras (o desde Telegram: <code>/saldo nequi 250000</code>).</p>
+            <p className="nota">El saldo lo actualizas tú cuando quieras ({DESDE_CHAT.toLowerCase()}: <code>/saldo nequi 250000</code>).</p>
             {item?.id ? <HistorialCuenta id={item.id} /> : null}
           </>
         )}

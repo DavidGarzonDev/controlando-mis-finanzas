@@ -5,6 +5,7 @@ import * as db from '@/lib/datos';
 import { asegurarEsquema } from '@/lib/esquema';
 import { exigirSesion } from '@/lib/guardia';
 import { CATEGORIAS, normalizarCategoria } from '@/lib/categorias';
+import { LOCAL } from '@/lib/lugar';
 
 const texto = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
 const entero = (fd: FormData, k: string) => Math.max(0, Math.round(Number(String(fd.get(k) ?? '').replace(/[^\d]/g, '')) || 0));
@@ -458,6 +459,10 @@ export async function registrarTexto(texto: string): Promise<{ html: string; bot
   const r = await manejarMensaje(texto.slice(0, 300));
   refrescar();
   if (typeof r !== 'string' && r.semana) {
+    if (LOCAL) {
+      const t = await (await import('@/lib/semanal')).textoSemana(await db.resumenSemana(), await db.categoriasPropias());
+      return { html: t, botones: [] };
+    }
     const chat = await (await import('@/lib/dueno')).chatDueno();
     const { enviarResumenSemanal } = await import('@/lib/semanal');
     const ok = chat ? await enviarResumenSemanal(chat) : false;

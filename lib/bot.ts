@@ -14,6 +14,7 @@ import { esc, pesos, type Boton } from './telegram';
 /** Lo que responde el bot: texto, y a veces botones para tocar (ej. ¿de qué cuenta salió?). */
 export type Respuesta = string | { texto: string; botones: Boton[][]; menu?: boolean; semana?: boolean };
 import { bancoEnTexto, bancoPorId } from './bancos';
+import { LOCAL } from './lugar';
 import { montoEnDolares, trm, type Trm } from './trm';
 import { RE_ME_PRESTARON, botonDeber, mePrestaron, pagarAPersona, preguntarDeshacer, textoDebes } from './deber';
 
@@ -62,7 +63,7 @@ Y lo que te entra, venga de donde venga:
 /metas — cómo vas con tus metas de ahorro
 /suscripciones — pagos que se repiten cada mes
 /hormiga — gastos pequeños que se acumulan
-También puedes mandarme una <b>nota de voz</b> o la <b>foto de un recibo</b>.
+${LOCAL ? 'Con la inteligencia artificial activa (Ajustes) también leo la <b>foto de un recibo</b>.' : 'También puedes mandarme una <b>nota de voz</b> o la <b>foto de un recibo</b>.'}
 /saldo nequi 250000 — actualiza el saldo de una cuenta (sin monto: ver saldos)
 /cuenta efectivo — qué movió el saldo de esa cuenta, paso a paso
 /pague gimnasio — marca un gasto fijo o una cuota como pagada
@@ -81,13 +82,12 @@ Lo que se registra solo desde el celular trae <b>No era un gasto</b>: lo borra y
 /categorias — ver todas · <code>/categoria Mascotas 🐶</code> — crear una tuya
 /cat Salidas — corrige la categoría del último gasto (y aprendo)
 
-<b>Seguridad del dashboard</b>
+${LOCAL ? '' : `<b>Seguridad del dashboard</b>
 /sesiones — dónde tienes la sesión abierta
 /cerrarsesiones — saca a todos los dispositivos
 /desbloquear — quita el bloqueo por intentos fallidos
 
-<b>Pregúntale a Pilas</b>\n• <code>¿cuánto gasté en gasolina este mes?</code>\n• <code>¿en qué se me fue la plata esta quincena?</code>\n\n/semana — resumen de los últimos 7 días con imagen (llega solo cada domingo)
-/menu — muestra los botones de abajo (Hoy, Resumen, Por pagar…)`;
+`}<b>Pregúntale a Pilas</b>\n• <code>¿cuánto gasté en gasolina este mes?</code>\n• <code>¿en qué se me fue la plata esta quincena?</code>\n\n/semana — resumen de los últimos 7 días (llega solo cada domingo)${LOCAL ? '' : '\n/menu — muestra los botones de abajo (Hoy, Resumen, Por pagar…)'}`;
 
 /** Qué tan bien se parece `nombre` a lo que escribió el usuario: exacto 3, empieza una palabra 2, contiene 1. */
 function parecido(nombre: string, busqueda: string): number {
@@ -661,7 +661,7 @@ async function textoPendientes(): Promise<string> {
   if (!r.pendientes.length) {
     return r.cuotas + r.fijos > 0
       ? '🎉 <b>¡Al día!</b> Ya pagaste todas las cuotas y gastos fijos de este mes.'
-      : 'Aún no tienes gastos fijos ni deudas registradas. Agrégalos en el dashboard para saber qué te falta pagar.';
+      : 'Aún no tienes gastos fijos ni deudas registradas. Agrégalos en Pilas (pestaña Plan) para saber qué te falta pagar.';
   }
   const pagado = r.cuotas + r.fijos - r.totalPendiente;
   const ratio = r.cuotas + r.fijos > 0 ? pagado / (r.cuotas + r.fijos) : 0;
@@ -863,7 +863,7 @@ async function creditoDelMensaje(texto: string): Promise<Respuesta | null> {
     const tarjetas = ds.filter((x) => x.tipo === 'tarjeta');
     return tarjetas.length
       ? `¿Con cuál tarjeta? Tienes: ${tarjetas.map((x) => esc(x.nombre)).join(', ')}. Ej: <code>compré con la ${esc(tarjetas[0].nombre)} 50 mil</code>`
-      : 'Aún no tienes tarjetas registradas. Agrégalas en el dashboard, pestaña Billetera.';
+      : 'Aún no tienes tarjetas registradas. Agrégalas en Pilas, pestaña Billetera.';
   }
 
   if (esCompra && !(esPago && pagoDesde)) return compraConTarjeta(texto, d);
@@ -934,7 +934,7 @@ async function compraConTarjeta(texto: string, credito?: db.Deuda): Promise<stri
 
 async function textoTarjetas(): Promise<string> {
   const ds = (await db.deudas()).filter((d) => d.tipo === 'tarjeta');
-  if (!ds.length) return 'No tienes tarjetas registradas. Agrégalas en el dashboard, pestaña Billetera.';
+  if (!ds.length) return 'No tienes tarjetas registradas. Agrégalas en Pilas, pestaña Billetera.';
   return `<b>💳 Tus tarjetas</b>\n${ds
     .map((d) => {
       const cupo = d.cupo ? ` · disponible <b>${pesos(Math.max(0, d.cupo - d.saldo))}</b> de ${pesos(d.cupo)}` : '';
@@ -947,7 +947,7 @@ async function saldoCuenta(args: string): Promise<string> {
   const cs = await db.cuentas();
   const m = extraerMonto(args);
   if (!m) {
-    if (!cs.length) return 'No tienes cuentas registradas. Agrégalas en el dashboard, pestaña Billetera.';
+    if (!cs.length) return 'No tienes cuentas registradas. Agrégalas en Pilas, pestaña Billetera.';
     const total = cs.reduce((s, c) => s + c.saldo, 0);
     return `<b>🏦 Tus cuentas</b>\n${cs.map((c) => `• ${esc(c.nombre)}: ${pesos(c.saldo)}`).join('\n')}\n<b>Total: ${pesos(total)}</b>`;
   }
@@ -962,7 +962,7 @@ async function saldoCuenta(args: string): Promise<string> {
 /** /cuenta efectivo — lo que movió el saldo de una cuenta, con el saldo después de cada cosa. */
 async function historialCuenta(args: string): Promise<string> {
   const cs = await db.cuentas();
-  if (!cs.length) return 'No tienes cuentas registradas. Agrégalas en el dashboard, pestaña Billetera.';
+  if (!cs.length) return 'No tienes cuentas registradas. Agrégalas en Pilas, pestaña Billetera.';
   const c = cuentaDelTexto(args || '', cs)?.c ?? (/efectivo|billetera|cash/i.test(args) ? cs.find((x) => x.banco === 'efectivo') : undefined);
   if (!c) return `¿De qué cuenta? Ej: <code>/cuenta efectivo</code>. Tienes: ${cs.map((x) => esc(x.nombre)).join(', ')}.`;
   const { movs, saldoAntes, entradas, salidas, completo } = await db.movimientosCuenta(c.id, 15);
@@ -1075,7 +1075,7 @@ async function topes(args: string): Promise<string> {
 
 async function textoMetas(): Promise<string> {
   const ms = await db.metas();
-  if (!ms.length) return 'No tienes metas de ahorro. Créalas en el dashboard, pestaña Plan (ej. fondo de emergencia).';
+  if (!ms.length) return 'No tienes metas de ahorro. Créalas en Pilas, pestaña Plan (ej. fondo de emergencia).';
   return `<b>🎯 Tus metas</b>\n\n${ms
     .map((m) => {
       const pct = m.objetivo ? Math.min(100, Math.round((m.ahorrado / m.objetivo) * 100)) : 0;
@@ -1091,7 +1091,7 @@ async function ahorrar(args: string, natural = false): Promise<string> {
   const meta = mejor(ms, (x) => x.nombre, m.resto.replace(/^(para|en|a|al)\s+(el|la|mi)?\s*/i, ''));
   if (!meta) {
     if (natural) return '';
-    return ms.length ? `¿A qué meta? Tienes: ${ms.map((x) => esc(x.nombre)).join(', ')}.` : 'No tienes metas. Créalas en el dashboard, pestaña Plan.';
+    return ms.length ? `¿A qué meta? Tienes: ${ms.map((x) => esc(x.nombre)).join(', ')}.` : 'No tienes metas. Créalas en Pilas, pestaña Plan.';
   }
   await db.aportarMeta(meta.item.id, m.monto);
   const total = meta.item.ahorrado + m.monto;
