@@ -22,7 +22,7 @@ import { BotonPrivado, BotonTema } from './Tema';
 import type { Editor } from './Modal';
 import { InvitacionRegistro } from './AppNativa';
 import { BotonAjustes, BotonChat } from './Extras';
-import { LOCAL, descargarExcel } from '@/lib/lugar';
+import { CHAT, LOCAL, descargarExcel } from '@/lib/lugar';
 import { PorConfirmar } from './PorConfirmar';
 import { Sincronizar } from './Sincronizar';
 import { PROYECTO } from '@/lib/proyecto';
@@ -252,7 +252,7 @@ export default function App(p: Props) {
           </form>
           <a className="lateral-codigo solo-escritorio" href={PROYECTO.repo} target="_blank" rel="noopener noreferrer">Código fuente · {PROYECTO.licencia}</a>
           <p className="lateral-tip solo-escritorio">
-            <Send size={14} aria-hidden /> También por Telegram: <code>almuerzo 15 mil</code>
+            <Send size={14} aria-hidden /> También por {CHAT}: <code>almuerzo 15 mil</code>
           </p>
         </div>
       </aside>
