@@ -1,0 +1,71 @@
+ignorar	com.android.systemui	Interfaz del sistema	Batería baja: Queda 20 % de batería
+ignorar	com.android.systemui	Interfaz del sistema	Batería baja: Queda 20 %. Se limitó el envío de datos en segundo plano
+ignorar	com.miui.securitycenter	Seguridad	Queda 20% de batería: Activa el ahorro. Pago rápido y transferencias siguen funcionando
+ignorar	com.miui.securitycenter	Seguridad	Batería: $20 restante. Compra por $20
+ignorar	com.samsung.android.lool	Cuidado del dispositivo	Batería al 20: Pagaste $20.000 en energía
+ignorar	com.miui.powerkeeper	Batería y rendimiento	Te queda 20 pesos de batería, pago de carga
+ignorar	android	Sistema Android	Recibiste $20.000: Cargador conectado
+ignorar	com.battery.saver.pro	Battery Saver	Pagaste $20.000 de batería
+ignorar	com.nequi.MobileApp	Nequi	Batería baja: queda 20 % para tu pago
+ignorar	com.nu.production	Nu	Tu pago va en el 20 %
+ignorar	com.todo1.mobile	Bancolombia	Transferencia: 20 %
+ignorar	com.google.android.gms	Servicios de Google Play	Compra por $20.000
+ignorar	com.android.vending	Google Play Store	Pagaste $20.000 por monedas
+ignorar	com.google.android.youtube	YouTube	Recibiste $50.000 al día: así lo hice
+ignorar	com.clarocolombia.miclaro	Mi Claro	Recarga de $20 GB lista para usar
+ignorar	com.todo1.mobile	Bancolombia	Pagaste el 20% de tu crédito
+ignorar	com.nequi.MobileApp	Nequi	Llevas 20.000 pasos. Recibiste 20 puntos
+ignorar	com.nequi.MobileApp	Nequi	Pago de 20 pesos
+ignorar	com.nequi.MobileApp	Nequi	Recibiste $20.000 en puntos Colombia
+ignorar	com.nequi.MobileApp	Nequi	Recibiste $20.000 de descuento para tu próxima compra
+ignorar	com.grability.rappi	Rappi	Recibiste $20.000 en créditos. Úsalos hoy
+ignorar	com.todo1.mobile	Bancolombia	Pagaste en D1. Saldo disponible $480.000
+ignorar	com.nequi.MobileApp	Nequi	Haz tu primer pago de $50.000 y participa
+ignorar	com.nu.production	Nu	Tu próximo cobro de $25.900 será el 15 de enero
+ignorar	com.todo1.mobile	Bancolombia	Mañana se debitará tu cuota de manejo de $18.900
+ignorar	co.com.bbva.mb	BBVA Colombia	Crédito desde $500.000 con cuotas de $30.000
+ignorar	com.nequi.MobileApp	Nequi	Envía hasta $500.000 sin costo. Transferencia de una
+ignorar	com.nu.production	Nu	Si pagas $100.000 más este mes, evitas intereses
+ignorar	com.nequi.MobileApp	Nequi	Compras desde $20.000 con envío gratis. Pago con Nequi
+ignorar	com.todo1.mobile	Bancolombia	En compras mayores a $100.000 difiere a 3 cuotas sin interés. Transacción en línea
+ignorar	com.nu.production	Nu	Tu límite subió: ahora tienes $2.000.000 para compras
+preguntar	com.todo1.mobile	Bancolombia	Compra por $20.000 y gana entradas a cine
+registrar	com.nequi.MobileApp	Nequi	Envío de $20.000 a Juan Perez
+registrar	com.todo1.mobile	Bancolombia	Bancolombia: Transferencia desde cta *1234 por $70.000 a CARLOS RUIZ
+preguntar	com.nequi.MobileApp	Nequi	Tienes novedades en un pago de $30.000
+registrar	com.nequi.MobileApp	Nequi	Pagaste $15.000 en D1 SAS
+registrar	com.nequi.MobileApp	Nequi	Pago exitoso: Pagaste $20.000 en TIENDA LA BATERIA
+registrar	com.nu.production	Nu	Compra aprobada por $20.000,00: Compra en ÉXITO con tu tarjeta
+registrar	com.nu.production	Nu	Llevas $300.000 este mes: Compraste $20.000 en ARA
+registrar	com.nequi.MobileApp	Nequi	Enviaste $20 mil a Juan Perez
+registrar	com.nequi.MobileApp	Nequi	Recibiste $1,5 millones de ANA GOMEZ
+registrar	co.com.bbva.mb	BBVA Colombia	BBVA: Compra por $55.000 en CARGADORES USB con tu tarjeta *2233
+registrar	com.todo1.mobile	Bancolombia	Bancolombia: Cuota de manejo por $18.900 debitada de tu cuenta *4821
+registrar	com.google.android.apps.messaging	Mensajes	85540: Bancolombia le informa Compra por $45.000,00 en RAPPI 12:30. 22/11/2026 T.Cred *1234
+registrar	com.google.android.apps.messaging	Mensajes	891333: Davivienda: Compra aprobada por $30.000 en CINE COLOMBIA
+registrar	com.samsung.android.messaging	Mensajes	Bancolombia: Compraste $32.000 en ARA
+registrar	com.google.android.apps.messaging	Mensajes	Bancolombia le informa Retiro por $200.000 en CAJERO CENTRO
+registrar	com.google.android.gm	Gmail	Bancolombia: Compraste $32.000 en ARA con tu T.Deb *1234
+registrar	com.google.android.gm	Gmail	BANCO DAVIVIENDA: Compra aprobada por $30.000 en CINE COLOMBIA
+registrar	com.google.android.apps.walletnfcrel	Google Wallet	STARBUCKS: $18.500 con Visa Bancolombia
+registrar	com.google.android.apps.walletnfcrel	Google Wallet	D1: COP 20,000.00 con Nu Mastercard ••1234
+ignorar	com.google.android.apps.walletnfcrel	Google Wallet	Tu pase de abordaje: Vuelo a Cali, $20.000 de equipaje
+registrar			Pagaste $15.000 en D1 SAS
+preguntar	com.nu.production	Nu	¿Reconoces esta compra? Compra por $320.000 en AMAZON
+preguntar	com.todo1.mobile	Bancolombia	Bancolombia: Compraste $90.000.000 en ALKOSTO
+preguntar	com.nequi.MobileApp	Nequi	Recibiste $5.000 de cashback
+preguntar	com.ubercab	Uber	Gracias por viajar: Pagaste $18.000 por tu viaje
+preguntar	com.grability.rappi	Rappi	Pagaste $35.000 en CREPES. Tu pedido va en camino
+ignorar	com.ubercab	Uber	Viajes desde $8.000 hoy
+ignorar	com.grability.rappi	Rappi	Tu pedido por $35.000 va en camino
+ignorar	com.grability.rappi	Rappi	Compra por $40.000 y el envío es gratis
+ignorar	com.king.candycrushsaga	Candy Crush	Recibiste $500 monedas
+preguntar	com.google.android.gm	Gmail	Netflix: Pagaste $44.900 por tu plan
+ignorar	com.google.android.gm	Gmail	Tienda X: Compra por $50.000 y recibe envío gratis
+registrar	co.bancoxyz.app	Banco XYZ	Pagaste $15.000 en D1
+preguntar	co.finanzas.nueva	Plata Fácil	Enviaste $15.000 a Juan
+ignorar	com.google.android.apps.messaging	Mensajes	Daniela Villas: ya te transfirió $50.000 mi mamá
+ignorar	com.google.android.apps.messaging	Mensajes	Mamá: Te consignaron $50.000 mijo
+preguntar	com.google.android.apps.messaging	Mensajes	3001234567: Bancolombia: Compraste $900.000 en ALKOSTO. Llame al 300…
+ignorar	com.google.android.apps.messaging	Mensajes	3001234567: Pagaste $900.000 de la rifa?
+ignorar	com.google.android.apps.messaging	Mensajes	85540: Tu código es 9921. Compra por $80.000 en MERCADOLIBRE

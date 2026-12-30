@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { registrarTexto, tocarBoton } from '@/app/actions';
 import { salir } from '@/app/entrar/acciones';
+import { CHAT, LOCAL, descargarExcel } from '@/lib/lugar';
 import type { Editor } from './Modal';
 
 type Tab = 'resumen' | 'movimientos' | 'billetera' | 'plan';
@@ -54,17 +55,17 @@ export function Paleta({ abierta, cerrar, ir, abrir, mes, verAnio }: {
       { id: 'topes', titulo: 'Poner topes por categoría', Icono: Gauge, hacer: () => abrir({ tipo: 'topes' }) },
       { id: 'tarjeta', titulo: 'Agregar tarjeta de crédito', Icono: WalletCards, hacer: () => abrir({ tipo: 'deuda', nuevoTipo: 'tarjeta' }) },
       { id: 'cuenta', titulo: 'Agregar cuenta o efectivo', Icono: PiggyBank, hacer: () => abrir({ tipo: 'cuenta' }) },
-      { id: 'excel', titulo: 'Descargar movimientos en Excel', Icono: Download, hacer: () => { window.location.href = `/api/exportar?desde=${mes}`; } },
+      { id: 'excel', titulo: 'Descargar movimientos en Excel', Icono: Download, hacer: () => descargarExcel(mes) },
       { id: 'apoyar', titulo: 'Apoya Pilas', detalle: 'Donaciones y estrella en GitHub', Icono: Heart, hacer: () => { ir('plan'); setTimeout(() => document.getElementById('apoyar')?.scrollIntoView({ behavior: 'smooth' }), 200); } },
       { id: 'anio', titulo: 'Tu año en Pilas', detalle: 'El resumen del año en historias', Icono: Sparkles, hacer: verAnio },
-      { id: 'salir', titulo: 'Cerrar sesión', detalle: 'Para volver a entrar necesitas clave y código', Icono: LogOut, hacer: () => { void salir(); } },
+      ...(LOCAL ? [] : [{ id: 'salir', titulo: 'Cerrar sesión', detalle: 'Para volver a entrar necesitas clave y código', Icono: LogOut, hacer: () => { void salir(); } }]),
     ];
     const t = q.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const filtradas = t ? todas.filter((o) => `${o.titulo} ${o.detalle ?? ''}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(t)) : todas;
     const bot: Opcion[] = q.trim()
       ? [{
-          id: 'bot', titulo: conNumero ? `Registrar «${q.trim()}»` : `Preguntarle al bot «${q.trim()}»`,
-          detalle: 'Igual que escribirle en Telegram', Icono: MessageSquareText, hacer: () => enviar(q.trim()),
+          id: 'bot', titulo: conNumero ? `Registrar «${q.trim()}»` : `Preguntarle a Pilas «${q.trim()}»`,
+          detalle: `Igual que escribirlo en ${CHAT}`, Icono: MessageSquareText, hacer: () => enviar(q.trim()),
         }]
       : [];
     return conNumero ? [...bot, ...filtradas] : [...filtradas, ...bot];

@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "movil": "tsx movil/preparar.ts && vite build --config movil/vite.config.mts --logLevel error",
+    "movil:dev": "vite --config movil/vite.config.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.5.0",
@@ -21,13 +23,18 @@
     "web-push": "3.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/web-push": "3.6.4",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
     "pg": "^8.23.1",
-    "typescript": "^5.6.0"
+    "tsx": "^4.23.18",
+    "typescript": "^5.6.0",
+    "vite": "^8.4.6"
   },
   "license": "AGPL-3.0-only"
 }

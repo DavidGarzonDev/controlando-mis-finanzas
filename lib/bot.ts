@@ -14,6 +14,7 @@ import { esc, pesos, type Boton } from './telegram';
 /** Lo que responde el bot: texto, y a veces botones para tocar (ej. ¿de qué cuenta salió?). */
 export type Respuesta = string | { texto: string; botones: Boton[][]; menu?: boolean; semana?: boolean };
 import { bancoEnTexto, bancoPorId } from './bancos';
+import { LOCAL } from './lugar';
 import { montoEnDolares, trm, type Trm } from './trm';
 import { RE_ME_PRESTARON, botonDeber, mePrestaron, pagarAPersona, preguntarDeshacer, textoDebes } from './deber';
 
@@ -81,13 +82,12 @@ Lo que se registra solo desde el celular trae <b>No era un gasto</b>: lo borra y
 /categorias — ver todas · <code>/categoria Mascotas 🐶</code> — crear una tuya
 /cat Salidas — corrige la categoría del último gasto (y aprendo)
 
-<b>Seguridad del dashboard</b>
+${LOCAL ? '' : `<b>Seguridad del dashboard</b>
 /sesiones — dónde tienes la sesión abierta
 /cerrarsesiones — saca a todos los dispositivos
 /desbloquear — quita el bloqueo por intentos fallidos
 
-<b>Pregúntale a Pilas</b>\n• <code>¿cuánto gasté en gasolina este mes?</code>\n• <code>¿en qué se me fue la plata esta quincena?</code>\n\n/semana — resumen de los últimos 7 días con imagen (llega solo cada domingo)
-/menu — muestra los botones de abajo (Hoy, Resumen, Por pagar…)`;
+`}<b>Pregúntale a Pilas</b>\n• <code>¿cuánto gasté en gasolina este mes?</code>\n• <code>¿en qué se me fue la plata esta quincena?</code>\n\n/semana — resumen de los últimos 7 días (llega solo cada domingo)${LOCAL ? '' : '\n/menu — muestra los botones de abajo (Hoy, Resumen, Por pagar…)'}`;
 
 /** Qué tan bien se parece `nombre` a lo que escribió el usuario: exacto 3, empieza una palabra 2, contiene 1. */
 function parecido(nombre: string, busqueda: string): number {

@@ -10,6 +10,7 @@ import { CurvaPatrimonio } from './graficas';
 import type { Cuenta, Deuda, MovCredito, DeudaPersona, Prestamo, PuntoPatrimonio, Resumen } from '@/lib/datos';
 import type { Editor } from './Modal';
 import { fechaCorta, pesos } from './util';
+import { CHAT, DESDE_CHAT } from '@/lib/lugar';
 
 export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, debes, hoyClave, abrir }: {
   deudas: Deuda[]; cuentas: Cuenta[]; r: Resumen; mov: Record<number, MovCredito[]>; patrimonio: PuntoPatrimonio[]; prestamos: Prestamo[]; debes: DeudaPersona[]; hoyClave: string;
@@ -149,7 +150,7 @@ export function Creditos({ deudas, cuentas, r, mov, patrimonio, prestamos, debes
                 <button className="btn" onClick={() => abrir({ tipo: 'deuda', item: elegida })}>Editar</button>
               </div>
               <Historial mov={mov[elegida.id]} hoyClave={hoyClave} />
-              <p className="sub">Desde Telegram: <code>compré con la {elegida.nombre} 120 mil</code> · <code>pagué la cuota de la {elegida.nombre}</code></p>
+              <p className="sub">{DESDE_CHAT}: <code>compré con la {elegida.nombre} 120 mil</code> · <code>pagué la cuota de la {elegida.nombre}</code></p>
             </section>
           )}
           {tarjetas.length > 1 && cupoTotal > 0 && (
@@ -273,7 +274,7 @@ function TarjetaDebito({ c }: { c: Cuenta }) {
 
 function Fechas({ d }: { d: Deuda }) {
   if (!d.diaPago && !d.diaCorte) {
-    return <p className="sub"><CalendarClock size={14} aria-hidden /> Ponle día de pago y de corte (en Editar) y te recuerdo por Telegram.</p>;
+    return <p className="sub"><CalendarClock size={14} aria-hidden /> Ponle día de pago y de corte (en Editar) y te lo recuerdo.</p>;
   }
   return (
     <p className="fechas-tarjeta">
@@ -484,7 +485,7 @@ function Debes({ debes, hoyClave, abrir }: { debes: DeudaPersona[]; hoyClave: st
               </li>
             ))}
           </ul>
-          <p className="sub">Toca uno cuando le pagues. Desde Telegram: <code>le pagué 20 mil a {pendientes[0].persona.toLowerCase()}</code></p>
+          <p className="sub">Toca uno cuando le pagues. {DESDE_CHAT}: <code>le pagué 20 mil a {pendientes[0].persona.toLowerCase()}</code></p>
         </div>
       ) : (
         <p className="sub">No le debes plata a nadie. Si alguien te presta: <code>me prestaron 100 mil en nequi</code>. No cuenta como ingreso.</p>
@@ -524,10 +525,10 @@ function TeDeben({ prestamos, hoyClave, abrir }: { prestamos: Prestamo[]; hoyCla
               </li>
             ))}
           </ul>
-          <p className="sub">Toca uno cuando te pague. Desde Telegram: <code>me devolvió {pendientes[0].persona.toLowerCase()} 10 mil</code></p>
+          <p className="sub">Toca uno cuando te pague. {DESDE_CHAT}: <code>me devolvió {pendientes[0].persona.toLowerCase()} 10 mil</code></p>
         </div>
       ) : (
-        <p className="sub">Nadie te debe plata. Si prestas, anótalo aquí o en Telegram: <code>le presté 30 mil a juan por nequi</code>. No cuenta como gasto.</p>
+        <p className="sub">Nadie te debe plata. Si prestas, anótalo aquí o en {CHAT}: <code>le presté 30 mil a juan por nequi</code>. No cuenta como gasto.</p>
       )}
       {pagados.length > 0 && (
         <details className="te-deben-pagados">
